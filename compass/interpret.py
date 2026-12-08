@@ -38,13 +38,17 @@ STOPPED = {"HORIZON": "It stopped because the plant's budget ran out.",
 IN_PROGRESS = "The log has no end record: the run is in progress, so it has neither passed nor failed."
 
 
+def _n(k, word):
+    return f"{k} {word}" + {1: ""}.get(k, "s")
+
+
 def _of(seg, kind):
     return [r for r in seg if r[0] == kind]
 
 
 def _head(h):
     hello = h.get("hello")
-    told = (f" The plant offered {hello['dials']} dials, {hello['actuators']} actuators, {hello['sensors']} sensors and a budget of"
+    told = (f" The plant offered {_n(hello['dials'], 'dial')}, {_n(hello['actuators'], 'actuator')}, {_n(hello['sensors'], 'sensor')} and a budget of"
             f" {hello['budget']} samples.") if hello else ""
     return NOTE[h.get("mode", "none")] + told
 
@@ -52,7 +56,7 @@ def _head(h):
 def _scan(name):
     def render(p, seg):
         calls = [r[4] for r in _of(seg, "S")] or [None]
-        return f"{name} from step {p[2]} ({len(_of(seg, 'R'))} reads) and {SCAN[calls[-1]]}."
+        return f"{name} from step {p[2]} ({_n(len(_of(seg, 'R')), 'read')}) and {SCAN[calls[-1]]}."
     return render
 
 
@@ -61,7 +65,7 @@ def _hold(p, seg):
     calls = ", ".join(f"{n} {c}" for c, n in Counter(r[4] for r in s).items())
     where = (f", centred between ticks {min(r[5] for r in s)} and {max(r[5] for r in s)}, with the follow index up to"
              f" {max(r[6] for r in s)}; the calls were {calls}") if s else ""
-    return f"Held from step {p[2]}: {len(s)} decisions and {len(_of(seg, 'R'))} reads{where}."
+    return f"Held from step {p[2]}: {_n(len(s), 'decision')} and {_n(len(_of(seg, 'R')), 'read')}{where}."
 
 
 PHASE = {"FIND": _scan("Scanned the line"), "OFFSET": _scan("Ran the offset scan"), "HOLD": _hold}
@@ -75,7 +79,7 @@ def _phases(recs):
 
 def _ended(o, last):
     bracket = f"the last bracket was ticks {o[5]} to {o[6]}" if o[5] is not None else "no bracket was reported"
-    told = f"It ended after {o[2]} steps and {o[3]} reads, with {o[4]} samples spent; {bracket}. "
+    told = f"It ended after {_n(o[2], 'step')} and {_n(o[3], 'read')}, with {_n(o[4], 'sample')} spent; {bracket}. "
     return told + STOPPED.get((o[1], last), STOPPED[o[1]])
 
 

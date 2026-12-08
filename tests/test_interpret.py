@@ -1,4 +1,4 @@
-"""Interpreter and replay tests I1-I5, P-replay, P-replay-short, P-replay-noheader and P-replay-notlog, on logs that a scripted run writes here once in each of the four modes.
+"""Interpreter and replay tests I1-I5, P-replay, P-replay-short, P-replay-noheader and P-replay-notlog and I-plural, on logs that a scripted run writes here once in each of the four modes.
 
 The script answers a read with a window alternating +-a, where a is set by the commanded dial 0 plus a fixed wobble per read (a script,
 not a plant: no dynamics). It runs on tests/navigator.toml made a two-dial line with a follow axis; from read 300 on, every read is
@@ -13,7 +13,7 @@ from compass.interpret import CANNOT, interpret
 from compass.replay import Mismatch, NotReplayable, Same, replay
 from compass.wire import channel as ch, schema
 
-COUNTED = ("reads", "decisions", "stay", "raise", "lower", "flat", "no-signal", "UNREACHABLE")
+COUNTED = ("reads", "read", "decisions", "decision", "stay", "raise", "lower", "flat", "no-signal", "UNREACHABLE")
 GARBAGE = ["not json\n", "[1, 2]\n", '{"H": 1}\n', '["Z", 1]\n', '["S"]\n', '["O"]\n', '["H", 5]\n', '"text"\n', '["H", {"mode": "loud"}]\n']
 
 
@@ -85,7 +85,7 @@ def i4():
 
 
 def recount(seg, word):
-    return sum(1 for r in seg if (r[0], word) in (("R", "reads"), ("S", "decisions")) or r[0] == "S" and r[4] == word)
+    return sum(1 for r in seg if (r[0], word) in (("R", "reads"), ("R", "read"), ("S", "decisions"), ("S", "decision")) or r[0] == "S" and r[4] == word)
 
 
 def i5():
@@ -153,8 +153,16 @@ def p_replay_notlog():
     return verdicts == [NotReplayable("not-a-log")] * 6
 
 
+def i_plural():
+    """Every count agrees with its noun: 1 gives the singular, any other number the plural."""
+    def text(d, a, s, n):
+        return "".join(json.dumps(r) + "\n" for r in (["H", {"mode": "steps", "hello": {"dials": d, "actuators": a, "sensors": s, "budget": 10}}], ["O", "HORIZON", n, n, 1, None, None, "x"]))
+    return ("1 dial, 1 actuator, 1 sensor and" in interpret(text(1, 1, 1, 5)) and "2 dials, 0 actuators, 3 sensors and" in interpret(text(2, 0, 3, 5))
+            and "after 1 step and 1 read" in interpret(text(1, 1, 1, 1)))
+
+
 bad = 0
-for name, check in (("I1", i1), ("I2", i2), ("I3", i3), ("I4", i4), ("I5", i5), ("P-replay", p_replay), ("P-replay-short", p_replay_short), ("P-replay-noheader", p_replay_noheader), ("P-replay-notlog", p_replay_notlog)):
+for name, check in (("I1", i1), ("I2", i2), ("I3", i3), ("I4", i4), ("I5", i5), ("P-replay", p_replay), ("P-replay-short", p_replay_short), ("P-replay-noheader", p_replay_noheader), ("P-replay-notlog", p_replay_notlog), ("I-plural", i_plural)):
     try:
         ok = check()
     except Exception as e:
