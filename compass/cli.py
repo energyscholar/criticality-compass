@@ -2,7 +2,8 @@
 `compass interpret LOG`; `compass replay LOG`.
 
 Reads  : the settings file, the run id and the transport command from the command line, and the package's own files for the tree hash.
-Writes : the run log `<out>/<run-id>.jsonl` (through log.py); one sentence on stderr when the settings are refused. The exit status is
+Writes : the run log `<out>/<run-id>.jsonl` (through log.py); one sentence on stderr when the settings are refused;
+         one end line on stderr when a session's O record is written (key=value form). The exit status is
          the terminal's outcome code (0 a navigation terminal, 2 the wire failed, 3 the settings were refused, 4 an internal fault).
 Header : H holds the run id; code (the commit git archive fills into _version.py); tree (sha256 over the bytes of the package's .py files
          in sorted path order); transport (sha256 of the command string: the command itself is never logged); settings_sha (sha256 of
@@ -11,6 +12,8 @@ Refusal: settings or a run id refused at parse open no session. Refused settings
          A refused run id names no log file, so none is written; the sentence on stderr and the exit status carry the refusal.
 Reading: `interpret` prints the log's plain-language rendering (exit 0). `replay` prints its verdict, exit 0 for Same, 1 for a
          Mismatch and 2 for a log that cannot be replayed. Both read the log file's text and hand it to the pure function.
+         A path that is missing or a directory: replay prints the no-file verdict and exits 2; interpret prints "no log at PATH" on stderr
+         and exits 2. Any other path is read, undecodable bytes replaced.
 This is the only module that may import a clock; it needs none. Implements the README section "Running". Mining source: none (new).
 """
 import argparse, dataclasses, hashlib, pathlib, shlex, sys
@@ -56,17 +59,27 @@ def run(args):
     em = log.open_file(mode, pathlib.Path(args.out) / f"{rid}.jsonl")
     head = {"run": rid, "code": _version.__version__, "tree": tree_sha(), "transport": sha(args.transport.encode()),
             "settings_sha": sha(text), "settings": s.block}
-    em = dataclasses.replace(em, H=lambda h, emit=em.H: emit({**head, **h}))
+    where = pathlib.Path(args.out) / f"{rid}.jsonl"
+    ended = lambda t, st, rd, sp, lo, hi, sh, emit=em.O: (emit(t, st, rd, sp, lo, hi, sh),
+        print(f"compass: {t} steps={st} reads={rd} samples={sp} bracket={ {None: 'none'}.get(lo, f'{lo}..{hi}') } log={where}", file=sys.stderr))
+    em = dataclasses.replace(em, H=lambda h, emit=em.H: emit({**head, **h}), O=ended)
     return EXIT[navigator.run(s, Channel.spawn(shlex.split(args.transport)), em)]
 
 
+def text_of(path):
+    """The log's text, or None when the path names nothing to read (missing, or a directory)."""
+    p = pathlib.Path(path)
+    return {True: lambda: p.read_text(encoding="utf-8", errors="replace")}.get(p.exists() and not p.is_dir(), lambda: None)()
+
+
 def told(args):
-    print(interpret(pathlib.Path(args.log).read_text()))
-    return 0
+    text = text_of(args.log)
+    return {None: lambda: (print(f"no log at {args.log}", file=sys.stderr), 2)[1]}.get(text, lambda: (print(interpret(text)), 0)[1])()
 
 
 def replayed(args):
-    verdict = replay(pathlib.Path(args.log).read_text())
+    text = text_of(args.log)
+    verdict = {None: lambda: NotReplayable("no-file")}.get(text, lambda: replay(text))()
     print(verdict)
     return VERDICT[type(verdict)]
 

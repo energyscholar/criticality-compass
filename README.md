@@ -48,9 +48,11 @@ The exit status of `run` is the terminal's outcome code (`OUTCOME` in `compass/t
 | 3 | the settings or the run id were refused | `REFUSED_SETTINGS` |
 | 4 | an internal fault: a table cell that real readings cannot reach | `INTERNAL` |
 
-Refused settings or a refused run id open no session, and one sentence on stderr says why. With refused settings and a good run id, the log gets one O record and no header. A refused run id names no log file, so none is written. `interpret LOG` prints the log's plain-language rendering and exits 0 (see The interpreter). `replay LOG` prints its verdict and exits 0 for `Same()`, 1 for `Mismatch(step=..., field=...)` and 2 for `NotReplayable(mode=...)` (see Replay).
+When a session writes its O record, `run` prints one end line on stderr, in every log mode, in key=value form: `compass: TERMINAL steps=N reads=N samples=N bracket=LO..HI log=PATH` (`bracket=none` when no bracket was reported). stdout stays empty.
 
-A local example that needs no plant: `--transport "true"` closes at once, so the session ends `PLANT_ABSENT` with exit 2. The fixture logs in trace mode, so the log holds the hello request, its empty reply and the O record, with no header.
+Refused settings or a refused run id open no session, and one sentence on stderr says why. With refused settings and a good run id, the log gets one O record and no header. A refused run id names no log file, so none is written. A log path that is missing or a directory is refused: `interpret` prints `no log at PATH` on stderr and `replay` prints `NotReplayable(mode='no-file')`, both exit 2; any other path (a pipe, `<(zcat LOG.gz)`) is read, undecodable bytes replaced. `interpret LOG` prints the log's plain-language rendering and exits 0 (see The interpreter). `replay LOG` prints its verdict and exits 0 for `Same()`, 1 for `Mismatch(step=..., field=...)` and 2 for `NotReplayable(mode=...)` (see Replay).
+
+A local example that needs no plant: `--transport "true"` closes at once, so the session ends `PLANT_ABSENT` with exit 2. The fixture logs in trace mode, so the log holds the hello request, its empty reply and the O record, with no header. Stderr shows `compass: PLANT_ABSENT steps=0 reads=0 samples=0 bracket=none log=/tmp/compass-out/0123456789abcdef.jsonl`.
 
 ```
 compass run --settings tests/navigator.toml --transport "true" --run-id 0123456789abcdef --out /tmp/compass-out
@@ -272,6 +274,7 @@ Only `io` and `trace` record raw sensor data, inside the A lines. A reply line t
 - `NotReplayable("quiet")`: a quiet log has no R or S records (exit 2).
 - `NotReplayable("no-header")`: the log has no H record, as when the plant closed before the hello (exit 2).
 - `NotReplayable("not-a-log")`: a line is not JSON, or fails the record check (exit 2).
+- `NotReplayable("no-file")`: the command line gives this before `replay` is called, when the path is missing or a directory (exit 2). Pipes and `<(zcat LOG.gz)` are read.
 
 Replay gives a verdict for a log, for any prefix of one, and for any text whose lines fail the record check (kind, field count, the header's mode and settings, the readings). A text that passes that check but carries other malformed values is out of scope.
 
@@ -312,8 +315,8 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 |---|---|---|---|
 | `compass/__init__.py` | package marker | 0 | 0 |
 | `compass/_version.py` | the commit, filled in by `git archive` | 1 | 1 |
-| `compass/cli.py` | the command line: run, interpret, replay | 55 | 120 |
-| `compass/interpret.py` | the plain-language rendering of a log | 62 | 200 |
+| `compass/cli.py` | the command line: run, interpret, replay | 62 | 120 |
+| `compass/interpret.py` | the plain-language rendering of a log | 64 | 200 |
 | `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
 | `compass/log.py` | the one writer of the run log | 44 | 120 |
 | `compass/navigator.py` | the pure decision step and the one I/O loop | 140 | 350 |
@@ -325,14 +328,14 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **884** | **2000** |
+| **compass total** | | **893** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
 | `tools/loc.py` | the code-line counter | 19 | none |
 | `tools/nullshare.py` | the null check | 32 | 35 |
 
-The tests total 693 code lines, and `tests/mutants.toml` holds 63 mutant rows.
+The tests total 730 code lines, and `tests/mutants.toml` holds 67 mutant rows.
 
 ## Status
 

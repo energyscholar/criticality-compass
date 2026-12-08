@@ -439,3 +439,31 @@ file = "tools/nullshare.py"
 old = "next((r[1] for r in recs if r[0] == \"H\"), None)"
 new = "next(r[1] for r in recs if r[0] == \"H\")"
 tests = ["tests/test_packaging.py"]
+
+[[mutant]]
+name = "end-line-dropped"      # C-end: the end line is no longer printed
+file = "compass/cli.py"
+old = 'print(f"compass: '
+new = '(lambda *a, **k: None)(f"compass: '
+tests = ["tests/test_cli.py"]
+
+[[mutant]]
+name = "no-file-is-mismatch"      # C-nofile: a missing path is a failed replay (exit 1), not an unreadable one
+file = "compass/cli.py"
+old = 'NotReplayable("no-file")'
+new = 'Mismatch(0, "no-file")'
+tests = ["tests/test_cli.py"]
+
+[[mutant]]
+name = "read-not-total"      # C-nofile: undecodable bytes raise again
+file = "compass/cli.py"
+old = 'errors="replace"'
+new = 'errors="strict"'
+tests = ["tests/test_cli.py"]
+
+[[mutant]]
+name = "plural-always"      # I-plural: every noun takes an s
+file = "compass/interpret.py"
+old = '{1: ""}.get(k, "s")'
+new = '"s"'
+tests = ["tests/test_interpret.py"]
