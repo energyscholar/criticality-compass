@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "criticality-compass"
-version = "0.2.0"
+version = "0.5.0"
 description = "A small instrument that steers along a dial line using only a plant's sensor replies."
 requires-python = ">=3.11"
 dependencies = ["numpy>=2.0,<3"]   # the only third-party dependency
