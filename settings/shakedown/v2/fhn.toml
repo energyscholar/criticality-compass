@@ -1,0 +1,62 @@
+# Network, two dials: the response reader; the line runs along dial 0, the follow axis is dial 1.
+# Shakedown settings, version 2. A version that has run is never edited; the next version is a new directory.
+# The line (corners, T, primary), scan_points and the follow axis are frozen at v1.
+
+[line]
+T = 1024                  # declared convention: a multiple of 64, so d = T/16 = 64, d/2 = 32 and g = T/32 = 32 are whole ticks
+a = [-1.0, -1.0]          # corner a, box coordinates: the primary dial at -1 (wire contract J4)
+b = [1.0, -1.0]           # corner b: the primary dial at +1; any other dial at -1, the plant start
+primary = 0               # declared: the dial whose coordinate strictly increases with tick
+null_check = false        # a scored-shape line
+
+[follow]
+dial = 1                  # declared: the secondary dial; it moves from -1 toward +1 in 16 steps of 1/16 of the axis (frozen at v1)
+
+[find]
+scan_points = 17          # fixed by the instrument: 17 points at d, plus at most one offset scan of 16
+
+[hold]
+move = 16                 # declared convention: ticks per raise or lower, d/4; settled at shakedown
+L = 4                     # declared convention: the L-th consecutive no-signal (or flat) step is LOST; settled at shakedown
+S = 4                     # declared convention: S consecutive stays make one follow step; settled at shakedown
+flat_advances_streak = true # declared convention: a flat step advances the streak; settled at shakedown
+
+[read]
+w = 600                   # declared convention: samples per measure read, a multiple of n_kicks + 1 = 6; v2: 500 -> 600 so the gap between kicks stays 100 samples with one kick more (see n_kicks)
+w_settle = 150            # derived: w / 4, samples per settle read (logged, never steers)
+n_kicks = 5               # declared convention: kicks per measure read, at t_j = (j + 1) w / 6 = 100, 200, 300, 400, 500; v2: 4 -> 5; v1 trace logs, kick-triggered average of the first n kicks at the same 100-sample gap: reading SD 0.0135, 0.0077, 0.0059, 0.0053 for n = 1, 2, 3, 4, still falling
+amp = 0.5                 # declared convention: the kick amplitude, |amp| <= 1; settled at shakedown
+
+[budget]
+min_hold = 10             # declared: the fewest HOLD steps the budget must allow (the default; never lower)
+min_follow = 2            # declared: the fewest follow steps the budget must allow with a follow axis (the default; never lower)
+
+[log]
+mode = "trace"            # declared: shakedown sessions run in trace mode
+
+[M]
+relation = "steering-path"
+direction = "dial-coordinate"
+provenance = "Steering"
+origin_ruling = "2026-11-15"
+across_sensors = "mean-after-reduce"
+across_reps = "mean"
+class = "interval-vs-zero"
+error = "replicate-se"
+drive = "all-actuators"   # every kick drives all k actuators at once (wire contract J12)
+n_rep = 3                 # declared convention: measure reads per probe; settled at shakedown
+reduce = { response = "negative-recovery-rate" }
+resolution = { z = 2.0 }  # declared convention: the class interval is a +- z s; settled at shakedown
+selection = { find = "largest-min-abs-A" }
+
+[M.keeps]
+reduce = "the log of the least-squares decay factor of the kick-triggered average, baseline removed"
+across_sensors = "the mean over sensors of each sensor's reduced reading"
+across_reps = "the mean of the n_rep measure-read readings"
+class = "whether [a - z s, a + z s] lies above, below or across zero"
+
+[M.discards]
+reduce = "the response amplitude and sign, the baseline level, and the shape beyond one decay factor"
+across_sensors = "which sensor gave which"
+across_reps = "their order"
+class = "the size of a"
