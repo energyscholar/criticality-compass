@@ -1,0 +1,179 @@
+"""Navigator tests N1-N11: the pure step `decide` on scripted cells and triples (N1-N5, N7-N9), and `run` through a recording channel
+(N6, N10, N11) whose replies are scripted from the commanded dial position and the read count (a script, not a plant: no dynamics).
+
+The fixture tests/navigator.toml is a one-dial fluct line; `conf(axis=True)` makes it the two-dial line with a follow axis on dial 1.
+N11 covers every terminal a scripted run can reach; INTERNAL is not reachable from readings (N9), so no run ends there.
+"""
+import dataclasses, hashlib, io, json, pathlib, random, sys, tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from compass import log, navigator, readers, settings, steering, tables
+from compass.wire import channel as ch, schema
+
+U, P, N = "UNRES", "SIG+", "SIG-"
+MIRROR = {"stay": "stay", "raise": "lower", "lower": "raise", "no-signal": "no-signal", "flat": "flat"}
+FIND_READS = 17 * 3 * 2      # 17 probes, n_rep = 3, a settle read and a measure read each
+
+
+def conf(axis=False):
+    d = tomllib.loads((ROOT / "tests/navigator.toml").read_text())
+    if axis:
+        d["line"].update(a=[-1.0, -1.0], b=[1.0, -1.0])
+        d["follow"] = {"dial": 1}
+    return settings.build(d)
+
+
+def held(s, c=512):
+    return dataclasses.replace(navigator.start(s), key=tables.hold(0, 0), c=c)
+
+
+def tri(s, vs, es=(0.1, 0.1, 0.1)):
+    return steering.triple(s.m, [readers.Probe(v, e) for v, e in zip(vs, es)])
+
+
+def scan(code):
+    return steering.Cells(tuple(code), tuple({P: 1.0, N: -1.0, U: 0.0}[k] for k in code), (), steering.R)
+
+
+def draws(seed, n):
+    """n random triples (readings, errors), with exact zeros and exact ties among both."""
+    rng = random.Random(seed)
+    return [([rng.choice((0.0, 1.0, rng.gauss(0, 1))) for _ in range(3)], [rng.choice((0.0, 0.5, rng.expovariate(1))) for _ in range(3)])
+            for _ in range(n)]
+
+
+class Plant:
+    """Scripted replies: hello; ok to a set; to a read, a window alternating +-a, a = level(u, read count, window); bye.
+    From read `end[0]` on (default 4000, a budget refusal), every read is answered with the raw line `end[1]`. `sent` holds every reply line the client read."""
+
+    def __init__(self, level, dials=1, budget=10 ** 9, end=(4000, schema.REFUSED)):      # a runaway run ends in HORIZON, never hangs
+        self.level, self.dials, self.budget, self.end = level, dials, budget, end
+        self.u, self.reads, self.spent, self.out, self.sent = None, 0, 0, b"", []
+
+    def write(self, line):
+        q = json.loads(line)
+        self.out = {"hello": lambda: schema.hello(self.dials, 1, 1, self.budget), "set": lambda: self.put(q["set"]),
+                    "read": lambda: self.window(q["read"]["window"]), "bye": lambda: schema.BYE}[next(iter(q))]()
+
+    def put(self, u):
+        self.u = u
+        return schema.OK
+
+    def window(self, w):
+        self.reads, self.spent = self.reads + 1, self.spent + w
+        a = self.level(self.u, self.reads, w)
+        return self.end[1] if self.reads >= self.end[0] else schema.y([[a * (-1) ** t] for t in range(w)], self.spent)
+
+    def flush(self):
+        pass
+
+    def readline(self):
+        self.sent.append(self.out)
+        return self.out
+
+
+def peak(u, n, w):
+    return 1.0 / (1.0 + 16 * u[0] ** 2)
+
+
+def go(s, plant):
+    c, out = ch.Channel(plant, plant), io.StringIO()
+    term = navigator.run(s, c, log.open("trace", out))
+    return term, c, [json.loads(x) for x in out.getvalue().splitlines()]
+
+
+def n1():
+    s = conf()
+    a, went = navigator.decide(navigator.start(s), scan([U] * 5 + [P, P, U, N, N] + [U] * 6))
+    b, held_ = navigator.decide(a, scan([U] * 6 + [P, N] + [U] * 7))
+    return (a.key, went, held_, b.key, b.lo, b.hi, b.c) == (("OFFSET",), "go", "go", tables.hold(0, 0), 416, 544, 480)
+
+
+def n2():
+    s = conf()
+    up, down = navigator.decide(held(s), tri(s, (0, 1, 2)))[0], navigator.decide(held(s), tri(s, (2, 1, 0)))[0]
+    return (up.said, up.c, down.said, down.c) == ("raise", 528, "lower", 496)
+
+
+def n3():
+    s, out = conf(), []
+    st = held(s)
+    for vs in [(1, 0, 1)] * 3 + [(0, 1, 0)] + [(1, 0, 1)] * 4:
+        st, act = navigator.decide(st, tri(s, vs))
+        out.append(act)
+    return out == ["go"] * 7 + ["LOST"]
+
+
+def stays(s, n):
+    st, act = held(s), None
+    for _ in range(n):
+        st, act = navigator.decide(st, tri(s, (0, 1, 0)))
+    return st.j, act
+
+
+def n4():
+    return stays(conf(), 9) == (0, "go") and stays(conf(True), 3) == (0, "go") and stays(conf(True), 4) == (1, "go")
+
+
+def n5():
+    s = conf()
+    st, act = navigator.decide(held(s, 984), tri(s, (0, 1, 2)))
+    return (act, st.c) == ("BOX_EDGE", 984)
+
+
+def n6():
+    term, c, recs = go(conf(), Plant(lambda u, n, w: peak(u, n, w) if w == 2 else 1.0, end=(400, schema.REFUSED)))
+    return term == "NO_ONSET" and sum(r[0] == "R" and r[4] == "z" for r in recs) == FIND_READS // 2
+
+
+def n7():
+    s = conf()
+    base = held(s)
+    said = [(navigator.decide(base, tri(s, v, e))[0].said, navigator.decide(base, tri(s, v[::-1], e[::-1]))[0].said) for v, e in draws(7, 2000)]
+    return all(b == MIRROR[a] for a, b in said)
+
+
+def n8():
+    s = conf()
+    vs = (0, 10, 9, 19, 29, 39, 44, 39, 49, 59, 69, 79, 89, 99, 109, 119, 129)      # a bump on a slope (edges 0, 1), a peak (edges 5, 6)
+    st, _ = navigator.decide(navigator.start(s), steering.path(s.m, [readers.Probe(float(v), 0.01) for v in vs]))
+    return (st.key, st.lo, st.hi) == (tables.hold(0, 0), 320, 448)
+
+
+def n9():
+    s = conf()
+    base = held(s)
+    return all(navigator.decide(base, tri(s, v, e))[1] != "INTERNAL" for v, e in draws(11, 10 ** 4))
+
+
+def n10():
+    term, c, recs = go(conf(), Plant(peak, budget=1000))
+    return term == "REFUSED_SETTINGS" and [json.loads(q) for q, _ in c.exchanges] == [{"hello": 1}, {"bye": 1}] and recs[-1][1] == term
+
+
+def n11():
+    after = lambda later: (lambda u, n, w: peak(u, n, w) if n <= FIND_READS else later(u))
+    runs = {"HORIZON": (conf(), Plant(peak, end=(300, schema.REFUSED))), "NO_ONSET": (conf(), Plant(lambda u, n, w: 1.0)),
+            "LOST": (conf(), Plant(after(lambda u: 1.0))), "BOX_EDGE": (conf(), Plant(after(lambda u: 2.0 + u[0]))),
+            "LINE_END": (conf(True), Plant(peak, dials=2)), "WIRE_MALFORMED": (conf(), Plant(peak, end=(5, b"junk\n"))),
+            "PLANT_ABSENT": (conf(), Plant(peak, end=(5, b""))), "REFUSED_SETTINGS": (conf(), Plant(peak, budget=1000))}
+    ok = True
+    for want, (s, p) in runs.items():
+        term, c, recs = go(s, p)
+        byes = sum(json.loads(q) == {"bye": 1} for q, _ in c.exchanges)
+        sha = hashlib.sha256(b"".join(p.sent)).hexdigest()
+        ok &= (term, byes, recs[-1][0], recs[-1][1], recs[-1][-1]) == (want, int(want != "PLANT_ABSENT"), "O", want, sha) == (want, byes, "O", want, c.reply_sha256())
+    return ok
+
+
+bad = 0
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11)):
+    try:
+        ok = check()
+    except Exception as e:
+        ok = False
+        print("  error:", type(e).__name__, e)
+    bad += not ok
+    print(("ok " if ok else "FAIL ") + name)
+sys.exit(1 if bad else 0)

@@ -1,0 +1,20 @@
+# Criticality Compass: packaging for the minimal rebuild.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "criticality-compass"
+version = "0.2.0"
+description = "A small instrument that steers along a dial line using only a plant's sensor replies."
+requires-python = ">=3.11"
+dependencies = ["numpy>=2.0,<3"]   # the only third-party dependency
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+readme = "README.md"
+
+[tool.setuptools]
+packages = ["compass", "compass.wire"]
+
+[project.scripts]
+compass = "compass.cli:main"   # the `compass run` command

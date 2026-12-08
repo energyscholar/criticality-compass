@@ -1,0 +1,221 @@
+"""navigator.py - the pure step `decide(state, cells)` over the generated tables, and `run(settings, channel, log)`, the one I/O loop.
+
+Reads  : the Settings, the channel's typed replies, and the cells `steering` forms from each decision's probes. Writes: the log records,
+         through the Emitters it is handed (H after the hello, P on each phase entry, R per read, S and K per decision, Q/A per
+         exchange, O once, last). It reads no clock, no file and no environment.
+Phases : FIND reads 17 probes at d = T/16 and forms one STEERING path over them. Dropping UNRES edges, each adjacent (SIG+, SIG-) pair
+         is a candidate; the one whose smaller |A| of its two flanks is largest is selected ([M] selection.find). A span of exactly 2d
+         is the bracket; a wider one runs the one offset scan of 16 probes at d/2 + i d, whose candidates are adjacent edge pairs only,
+         so its bracket is 2d. HOLD starts at the bracket's midpoint with g = T/32 and reads the triple (c - g, c, c + g); the call table
+         and the phase table give the effect. A move whose next triple would leave 0..T is BOX_EDGE (the centre is unchanged); a
+         follow step past the axis end is LINE_END. The terminals are values: `decide` returns "go" or a terminal name.
+Wire   : every terminal except a lost transport sends one bye (the channel's phase table sends nothing after a zero-byte close), and
+         O carries the reply hash taken after the bye (wire contract J3).
+Implements the README sections "Phases", "The probe" and "Terminals". Mining source: the legacy navigator loop (tag legacy-5c719ce),
+rewritten as a step over generated tables.
+"""
+import dataclasses
+from dataclasses import dataclass
+
+from compass import readers, settings as settings_, steering, tables
+from compass.wire import channel as ch
+
+DROPS = {"FIND": ("UNRES",), "OFFSET": ()}      # the classes a scan's reduction removes before pairing edges
+MOVE = {"keep": 0, "move+": 1, "move-": -1}
+
+
+@dataclass(frozen=True)
+class Rules:
+    T: int
+    d: int
+    g: int
+    move: int
+    J: int
+    table: dict
+
+
+@dataclass(frozen=True)
+class State:
+    """The phase-table key, the HOLD centre c, the follow index j, the reported bracket (lo, hi) and what the last decision said."""
+    rules: Rules
+    key: tuple
+    c: object = None
+    j: int = 0
+    lo: object = None
+    hi: object = None
+    said: str = ""
+
+
+def start(s):
+    """The FIND state for these settings."""
+    table = tables.phase_table(s.L, s.S, s.flat_advances, s.axis)
+    return State(Rules(s.T, s.T // 16, s.T // 32, s.move, s.J, table), ("FIND",))
+
+
+def ticks(state):
+    """The ticks of the probes the state reads next: the scan, the offset scan or the HOLD triple."""
+    r = state.rules
+    return {"FIND": lambda: [i * r.d for i in range(17)], "OFFSET": lambda: [r.d // 2 + i * r.d for i in range(16)],
+            "HOLD": lambda: [state.c - r.g, state.c, state.c + r.g]}[state.key[0]]()
+
+
+def _pairs(cells, phase):
+    """The candidate (rising edge, falling edge) pairs of a scan's classes, after the phase's drops."""
+    kept = [i for i, k in enumerate(cells.code) if k not in DROPS[phase]]
+    return [(i, k) for i, k in zip(kept, kept[1:]) if (cells.code[i], cells.code[k]) == ("SIG+", "SIG-")]
+
+
+def _found(state, cells):
+    """(event, bracket) of a scan that was evaluated: none, or the selected candidate's span, a bracket when it is exactly 2d wide."""
+    t, a, pairs = ticks(state), cells.a, _pairs(cells, state.key[0])
+    if not pairs:
+        return "none", None
+    i, k = max(pairs, key=lambda c: min(abs(a[c[0]]), abs(a[c[1]])))
+    return {True: "bracket", False: "wide"}[t[k + 1] - t[i] == 2 * state.rules.d], (t[i], t[k + 1])
+
+
+SCAN = {tuple: _found, str: lambda state, cells: ("refused", None)}      # a str code is NOT_EVALUATED: a reading refused at the door
+
+
+def _scan(state, cells):
+    event, span = SCAN[type(cells.code)](state, cells)
+    effect, nxt = state.rules.table[(state.key, event)]
+    held = {"enter-hold": lambda: dataclasses.replace(state, key=nxt, c=sum(span) // 2, lo=span[0], hi=span[1], said=event),
+            "scan-offset": lambda: dataclasses.replace(state, key=nxt, said=event), "end": lambda: dataclasses.replace(state, said=event)}
+    return held[effect](), {"end": nxt}.get(effect, "go")
+
+
+def _moved(state, nxt, effect, said):
+    r = state.rules
+    c2 = state.c + MOVE[effect] * r.move
+    inside = 0 <= c2 - r.g and c2 + r.g <= r.T
+    return {True: (dataclasses.replace(state, key=nxt, c=c2, lo=c2 - r.g, hi=c2 + r.g, said=said), "go"),
+            False: (dataclasses.replace(state, said=said), "BOX_EDGE")}[inside]
+
+
+def _followed(state, nxt, effect, said):
+    j2 = state.j + 1
+    return {True: (dataclasses.replace(state, key=nxt, j=j2, said=said), "go"),
+            False: (dataclasses.replace(state, said=said), "LINE_END")}[j2 <= state.rules.J]
+
+
+EFFECT = {"keep": _moved, "move+": _moved, "move-": _moved, "follow": _followed,
+          "end": lambda state, nxt, effect, said: (dataclasses.replace(state, said=said), nxt)}
+
+
+def _hold(state, cells):
+    call = tables.CALL_MAP[cells.code]
+    effect, nxt = state.rules.table[(state.key, call)]
+    return EFFECT[effect](state, nxt, effect, call)
+
+
+def decide(state, cells):
+    """(the next state, "go" or the terminal) for the cells of the probes read at `ticks(state)`."""
+    return {"FIND": _scan, "OFFSET": _scan, "HOLD": _hold}[state.key[0]](state, cells)
+
+
+class _End(Exception):
+    """A wire reply or a settings check that ends the run; it carries the terminal, and `run` turns it back into a value."""
+
+    def __init__(self, terminal):
+        self.terminal = terminal
+
+
+def _pass(x):
+    return x
+
+
+def _end(terminal):
+    def stop(x):
+        raise _End(terminal)
+    return stop
+
+
+GATE = {ch.Hello: _pass, ch.Ok: _pass, ch.Reading: _pass, readers.Reader: _pass, ch.BudgetRefused: _end("HORIZON"),
+        ch.Malformed: _end("WIRE_MALFORMED"), ch.Bye: _end("WIRE_MALFORMED"), ch.PlantAbsent: _end("PLANT_ABSENT"),
+        tables.Refused: _end("REFUSED_SETTINGS")}
+
+
+@dataclass
+class _Run:
+    """The loop's running counts and handles (not a decision input: `decide` never sees it)."""
+    s: object
+    channel: object
+    log: object
+    reader: object = None
+    k: int = 0
+    seen: int = 0
+    steps: int = 0
+    reads: int = 0
+    spent: int = 0
+    state: object = None
+
+
+def _drain(run):
+    """Log every exchange the channel put on the wire since the last call (a write-only bye has no reply line)."""
+    for q, a in run.channel.exchanges[run.seen:]:
+        run.log.Q(q)
+        if a is not None:
+            run.log.A(a)
+    run.seen = len(run.channel.exchanges)
+
+
+def _ask(run, reply):
+    """Log the exchange, then pass the reply on, or end the run with the terminal the reply's type names."""
+    _drain(run)
+    return GATE[type(reply)](reply)
+
+
+def _read(run, window, drive):
+    got = _ask(run, run.channel.read(window, drive))
+    run.reads, run.spent = run.reads + 1, got.spent
+    return got, readers.yhash(run.channel.exchanges[-1][1])
+
+
+def _probe(run, tick):
+    """set the point, then n_rep times a settle read (logged, never steering) and a measure read; the probe of the measure reads."""
+    s, j = run.s, run.state.j
+    _ask(run, run.channel.set(ch.BoxPoint(tick, s.T, s.a, s.b, j, s.J, s.f)))
+    drive = run.reader.drive(s.w, s.n_kicks, s.amp, run.k)
+    vs = []
+    for rep in range(s.m.n_rep):
+        settle, h = _read(run, s.w_settle, ())
+        run.log.R(run.spent, tick, rep, None, h)
+        measure, h = _read(run, s.w, drive)
+        vs.append(readers.reading(s.m.reader, measure.y, s.n_kicks))
+        run.log.R(run.spent, tick, rep, vs[-1], h)
+    return readers.probe(vs)
+
+
+CELLS = {"FIND": steering.path, "OFFSET": steering.path, "HOLD": steering.triple}
+
+
+def _loop(run):
+    hello = _ask(run, run.channel.hello())
+    run.log.H({"hello": dataclasses.asdict(hello)})
+    run.reader, run.k = _ask(run, settings_.ready(run.s, hello)), hello.actuators
+    action, phase = "go", None
+    while action == "go":
+        st = run.state
+        if st.key[0] != phase:
+            phase = st.key[0]
+            run.log.P(phase, run.steps)
+        cells = CELLS[phase](run.s.m, [_probe(run, t) for t in ticks(st)])
+        run.state, action = decide(st, cells)
+        run.log.S(run.steps, phase, cells.code, run.state.said, st.c, st.j)
+        run.log.K(run.steps, cells.a, cells.b)
+        run.steps += 1
+    return action
+
+
+def run(settings, channel, log):
+    """One session: hello, the viability check, FIND, HOLD and FOLLOW to a terminal; then bye, and O last. Returns the terminal."""
+    r = _Run(settings, channel, log, state=start(settings))
+    try:
+        terminal = _loop(r)
+    except _End as stop:
+        terminal = stop.terminal
+    channel.bye()
+    _drain(r)
+    log.O(terminal, r.steps, r.reads, r.spent, r.state.lo, r.state.hi, channel.reply_sha256())
+    return terminal

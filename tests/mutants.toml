@@ -1,0 +1,441 @@
+# Mutant rows: each replaces `old` by `new` in `file` of a temporary copy; every script named in `tests` must then go RED.
+[[mutant]]
+name = "pad-navigator"          # X-loc: 351 more code lines in the navigator, over its cap of 350 whatever its size
+file = "compass/navigator.py"
+old = "MOVE = {"
+new = "PAD = \"\"\"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\"\"\"\nMOVE = {"
+tests = ["tests/test_packaging.py"]
+
+[[mutant]]
+name = "swap-src-tgt"           # K-id: A takes target minus source
+file = "compass/kernel.py"
+old = "x.data[:, rel.src] - x.data[:, rel.tgt]"
+new = "x.data[:, rel.tgt] - x.data[:, rel.src]"
+tests = ["tests/test_kernel.py"]
+
+[[mutant]]
+name = "drop-acyclic"           # K-door: the cycle check always passes
+file = "compass/kernel.py"
+old = "return seen == n"
+new = "return True"
+tests = ["tests/test_kernel.py"]
+
+[[mutant]]
+name = "nan-passes"             # K-nan: the finiteness check is dropped
+file = "compass/kernel.py"
+old = "if not np.isfinite(x).all():"
+new = "if False:"
+tests = ["tests/test_kernel.py"]
+
+[[mutant]]
+name = "add-where-request"      # W1: a fifth request kind in the client
+file = "compass/wire/channel.py"
+old = '       "bye": lambda _: _line({"bye": 1})}'
+new = '       "bye": lambda _: _line({"bye": 1}),\n       "where": lambda _: _line({"where": 1})}'
+tests = ["tests/test_wire.py"]
+
+[[mutant]]
+name = "tick-range-plus-one"    # W2: BoxPoint accepts tick T+1
+file = "compass/wire/channel.py"
+old = "0 <= self.tick <= self.T"
+new = "0 <= self.tick <= self.T + 1"
+tests = ["tests/test_wire.py"]
+
+[[mutant]]
+name = "eof-as-bye"             # W3: a zero-byte close is read as a bye
+file = "compass/wire/channel.py"
+old = "        return PlantAbsent()\n    try:"
+new = "        return Bye()\n    try:"
+tests = ["tests/test_wire.py"]
+
+[[mutant]]
+name = "retry-on-budget"        # W4: after a budget refusal reads still go on the wire
+file = "compass/wire/channel.py"
+old = 'ACT.update({("HORIZON", "bye"): "send", '
+new = 'ACT.update({("HORIZON", "bye"): "send", ("HORIZON", "read"): "send", '
+tests = ["tests/test_wire.py"]
+
+[[mutant]]
+name = "lenient-reply"          # W5: a bool passes as an int
+file = "compass/wire/channel.py"
+old = "return v if type(v) is int else _bad()"
+new = "return v if isinstance(v, int) else _bad()"
+tests = ["tests/test_wire.py"]
+
+[[mutant]]
+name = "edit-vendored-byte"     # W6: one byte of the vendored schema differs
+file = "compass/wire/schema.py"
+old = "import math"
+new = "import math as _m"
+tests = ["tests/test_wire.py"]
+
+[[mutant]]
+name = "hash-requests"          # W7: the hash covers the requests, not the replies
+file = "compass/wire/channel.py"
+old = "self.sha.update(raw)"
+new = "self.sha.update(REQ[kind](payload))"
+tests = ["tests/test_wire.py"]
+
+[[mutant]]
+name = "quiet-leaks-R"          # L1: the quiet mode also writes reads
+file = "compass/log.py"
+old = '"quiet": frozenset("HO")'
+new = '"quiet": frozenset("HOR")'
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "raw-y-in-steps"         # L2: the steps mode also writes the wire lines (raw y)
+file = "compass/log.py"
+old = '"steps": frozenset("HPRSO")'
+new = '"steps": frozenset("HPRSQAO")'
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "nan-as-NaN"             # L2: a non-finite reading is written as itself
+file = "compass/log.py"
+old = "else v if math.isfinite(v) else"
+new = "else v if True else"
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "io-drops-reply"         # L3: the io mode loses the replies
+file = "compass/log.py"
+old = '"io": frozenset("HPRSQAO")'
+new = '"io": frozenset("HPRSQO")'
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "indent-json"            # L5: records spread over several lines
+file = "compass/log.py"
+old = 'separators=(",", ":"), allow_nan=False'
+new = "indent=2, allow_nan=False"
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "second-writer"          # L6: another module opens a file
+file = "compass/kernel.py"
+old = "import numpy as np"
+new = "import numpy as np\n_f = open('x.log', 'a')"
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "header-hostname"        # L7: the header carries the host name
+file = "compass/log.py"
+old = '"mode": mode, **h}'
+new = '"mode": mode, "host": __import__("socket").gethostname(), **h}'
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "mean-not-removed"       # RD1: fluct squares the raw samples
+file = "compass/readers.py"
+old = "np.mean((x - x.mean(axis=0)) ** 2, axis=0)"
+new = "np.mean(x ** 2, axis=0)"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "lag-two"                # RD2: memory pairs samples two apart
+file = "compass/readers.py"
+old = "np.sum(d[:-1] * d[1:], axis=0)"
+new = "np.sum(d[:-2] * d[2:], axis=0)"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "baseline-not-subtracted"  # RD3: the pre-kick level stays in the response
+file = "compass/readers.py"
+old = "for tj in t], axis=0) - base"
+new = "for tj in t], axis=0)"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "one-actuator"           # RD3: each kick drives actuator 0 only
+file = "compass/readers.py"
+old = "for a in range(k)]"
+new = "for a in range(1)]"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "response-on-k0"         # RD4: response needs no actuator
+file = "compass/readers.py"
+old = "Reader(response, _kick_train, 1,"
+new = "Reader(response, _kick_train, 0,"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "e-from-one-read"        # RD5: the error comes from one reading
+file = "compass/readers.py"
+old = "float(v.std(ddof=1) / math.sqrt(len(v)))"
+new = "float(abs(v[0] - v.mean()))"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "rate-not-negated"       # RD6: the response reading is the rate itself, so faster reads as slower
+file = "compass/readers.py"
+old = "return float(np.mean(-rate))"
+new = "return float(np.mean(rate))"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "seal-skips-navigator"   # S-plant: the seal never looks at navigator.py
+file = "tests/test_steering.py"
+old = 'files = sorted(pathlib.Path(root, "compass").rglob("*.py"))'
+new = 'files = [p for p in sorted(pathlib.Path(root, "compass").rglob("*.py")) if p.name != "navigator.py"]'
+tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "edges-low-to-high"      # S1: path edges run from the smaller dial coordinate to the larger
+file = "compass/steering.py"
+old = "[(i + 1, i) for i in range(n - 1)]"
+new = "[(i, i + 1) for i in range(n - 1)]"
+tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "b-terminal-edge"        # S1: the triple's B class is taken at the terminal edge
+file = "compass/steering.py"
+old = "(ac[0], ac[1], bc[1])"
+new = "(ac[0], ac[1], bc[0])"
+tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "r-zero"                 # S2: R is the number 0.0
+file = "compass/steering.py"
+old = "R = NOT_EVALUATED "
+new = "R = 0.0 "
+tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "default-transform"      # S3: any text passes as the reader's reduction word
+file = "compass/steering.py"
+old = "rules.update({k: _is(v) for k, v in reader.m.items()})"
+new = "rules.update({k: _text for k, v in reader.m.items()})"
+tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "drop-cell"              # T1: the generator leaves out one cell
+file = "compass/tables.py"
+old = "action(lo, hi, b)) for lo, hi, b in product(SIGNS, repeat=3))"
+new = "action(lo, hi, b)) for lo, hi, b in list(product(SIGNS, repeat=3))[1:])"
+tests = ["tests/test_tables.py"]
+
+[[mutant]]
+name = "drop-lost-row"          # T2: the last streak step has no LOST row
+file = "compass/tables.py"
+old = 'rows += [((hold(i, j), ev), ("end", "LOST")) for i, j in held if i + 1 == L for ev in streak]'
+new = ""
+tests = ["tests/test_tables.py"]
+
+[[mutant]]
+name = "validate-always-true"   # T4: validate accepts any rows
+file = "compass/tables.py"
+old = "return len(ks) == len(set(ks)) and set(ks) == set(keys)"
+new = "return True"
+tests = ["tests/test_tables.py"]
+
+[[mutant]]
+name = "k-b-in-a-slot"          # L4: steering hands the log B where A belongs
+file = "compass/steering.py"
+old = "Cells(code(ac, bc), tuple(a.tolist()), tuple(b.tolist()), R)"
+new = "Cells(code(ac, bc), tuple(b.tolist()), tuple(b.tolist()), R)"
+tests = ["tests/test_log.py"]
+
+[[mutant]]
+name = "skip-offset-scan"      # N1: a wide span enters HOLD without the offset scan
+file = "compass/tables.py"
+old = "(((\"FIND\",), \"wide\"), (\"scan-offset\", (\"OFFSET\",)))"
+new = "(((\"FIND\",), \"wide\"), (\"enter-hold\", hold(0, 0)))"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "swap-raise-lower"      # N2: raise moves the centre down, lower up
+file = "compass/navigator.py"
+old = "MOVE = {\"keep\": 0, \"move+\": 1, \"move-\": -1}"
+new = "MOVE = {\"keep\": 0, \"move+\": -1, \"move-\": 1}"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "streak-never-resets"   # N3: a stay keeps the streak
+file = "compass/tables.py"
+old = "(\"keep\", hold(0, 0))) for i, j in held if axis == \"NONE\""
+new = "(\"keep\", hold(i, 0))) for i, j in held if axis == \"NONE\""
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "follow-without-axis"   # N4: a stay run follows on a line with no axis
+file = "compass/tables.py"
+old = "(\"keep\", hold(0, 0))) for i, j in held if axis == \"NONE\""
+new = "(\"follow\", hold(0, 0))) for i, j in held if axis == \"NONE\""
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "clamp-centre"          # N5: a move past the line end is clamped instead of ending in BOX_EDGE
+file = "compass/navigator.py"
+old = "c2 = state.c + MOVE[effect] * r.move"
+new = "c2 = min(max(state.c + MOVE[effect] * r.move, r.g), r.T - r.g)"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "settle-read-steers"    # N6: the settle read's samples enter the reading
+file = "compass/navigator.py"
+old = "readers.reading(s.m.reader, measure.y, s.n_kicks)"
+new = "readers.reading(s.m.reader, settle.y + measure.y, s.n_kicks)"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "fixed-ordered-side"    # N7: a value exactly at zero classes to one fixed side
+file = "compass/steering.py"
+old = "int(a - z * s > 0) - int(a + z * s < 0)"
+new = "int(a - z * s >= 0) - int(a + z * s < 0)"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "largest-abs-B"         # N8: FIND selects by the net change across the span
+file = "compass/navigator.py"
+old = "key=lambda c: min(abs(a[c[0]]), abs(a[c[1]]))"
+new = "key=lambda c: abs(sum(a[c[0]:c[1] + 1]))"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "s-b-shrunk"            # N9: the B error scaled by 1e-6
+file = "compass/steering.py"
+old = "s_b = np.concatenate([s_a[:1], np.hypot(e[:-2], e[2:])])"
+new = "s_b = 1e-6 * np.concatenate([s_a[:1], np.hypot(e[:-2], e[2:])])"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "skip-viability"        # N10: the budget check always passes
+file = "compass/settings.py"
+old = "(cost <= hello.budget, "
+new = "(True, "
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "no-bye-on-line-end"    # N11: LINE_END sends no bye
+file = "compass/navigator.py"
+old = "    channel.bye()\n    _drain(r)"
+new = "    [channel.bye() for _ in [terminal] if terminal != \"LINE_END\"]\n    _drain(r)"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "o-hash-stale"          # N11: O carries the reply hash taken before the bye
+file = "compass/navigator.py"
+old = "    channel.bye()\n    _drain(r)\n    log.O(terminal, r.steps, r.reads, r.spent, r.state.lo, r.state.hi, channel.reply_sha256())"
+new = "    log.O(terminal, r.steps, r.reads, r.spent, r.state.lo, r.state.hi, channel.reply_sha256())\n    channel.bye()\n    _drain(r)"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "interpret-reads-settings"    # I1: the interpreter opens the settings file
+file = "compass/interpret.py"
+old = "    hello = h.get(\"hello\")\n"
+new = "    hello = h.get(\"hello\")\n    open(\"settings.toml\").close()\n"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "raise-on-garbage"      # I2: a line that is not a record raises instead of giving the cannot-read sentence
+file = "compass/interpret.py"
+old = "    except (ValueError, TypeError, KeyError, IndexError, AttributeError):\n        return CANNOT"
+new = "    except ZeroDivisionError:\n        return CANNOT"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "prefix-as-ended"       # I3: a log without O is read as one that ran out of budget
+file = "compass/interpret.py"
+old = "    end = next((r for r in recs if r[0] == \"O\"), None)"
+new = "    end = next((r for r in recs if r[0] == \"O\"), [\"O\", \"HORIZON\", 0, 0, 0, None, None, None])"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "quiet-invents-steps"   # I4: quiet mode claims the steps it never recorded
+file = "compass/interpret.py"
+old = "\"quiet\": \"This run was logged in quiet mode: only its start and end were recorded.\""
+new = "\"quiet\": \"This run was logged in quiet mode: it held at its peak for every step between its start and end.\""
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "interpret-count-plus-one"    # I5: a call count is one too many
+file = "compass/interpret.py"
+old = "f\"{n} {c}\""
+new = "f\"{n + 1} {c}\""
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "replay-skips-compare"  # P-replay: replay folds but never compares
+file = "compass/replay.py"
+old = "        diff = [f for f, a, b in zip(FIELDS, made, row) if a != b]"
+new = "        diff = []"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "replay-ignores-settings"     # P-replay: replay uses z = 2 whatever the header says
+file = "compass/replay.py"
+old = "    m = s.m\n"
+new = "    m = type(s.m)(s.m.reader, 2.0, s.m.n_rep, s.m.texts)\n"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "share-counts-sig"      # NS1: the null share counts the SIG edges
+file = "tools/nullshare.py"
+old = "lambda code: (code.count(\"UNRES\"), len(code))"
+new = "lambda code: (len(code) - code.count(\"UNRES\"), len(code))"
+tests = ["tests/test_packaging.py"]
+
+[[mutant]]
+name = "new-terminal-no-sentence"    # T3: a terminal is added with no interpret sentence
+file = "compass/tables.py"
+old = "\"PLANT_ABSENT\", \"REFUSED_SETTINGS\", \"INTERNAL\")"
+new = "\"PLANT_ABSENT\", \"REFUSED_SETTINGS\", \"INTERNAL\", \"DRIFTED\")"
+tests = ["tests/test_tables.py"]
+
+[[mutant]]
+name = "replay-raises-on-short"      # P-replay-short: the old next(vs) path, which raises when the readings run out
+file = "compass/replay.py"
+old = "        got, at = vs[at:at + need], at + need\n        if len(got) < need:\n            return Mismatch(k, \"readings\")\n"
+new = "        got, at = [next(it) for it in [iter(vs[at:])] for _ in range(need)], at + need\n"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "pkg-omits-wire"      # X-pkg: the package list drops compass.wire, so the install has no wire
+file = "pyproject.toml"
+old = "packages = [\"compass\", \"compass.wire\"]"
+new = "packages = [\"compass\"]"
+tests = ["tests/test_packaging.py"]
+
+[[mutant]]
+name = "door-no-kind-check"      # P-replay-notlog: the door stops checking the kind against log.KINDS
+file = "compass/replay.py"
+old = " and r[0] in log.KINDS"
+new = ""
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "door-no-count-check"      # P-replay-notlog: the door stops checking the field count
+file = "compass/replay.py"
+old = "            and COUNT[r[0]] == len(r) - 1 and EXTRA"
+new = "            and EXTRA"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "replay-header-no-default"      # P-replay-noheader: the header search has no default, so a log with no H raises again
+file = "compass/replay.py"
+old = "next((r[1] for r in recs if r[0] == \"H\"), None)"
+new = "next(r[1] for r in recs if r[0] == \"H\")"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "door-no-reading-check"      # P-replay-notlog: the door accepts any R reading
+file = "compass/replay.py"
+old = "v in (\"z\", \"x\") or type(v) in (int, float)"
+new = "True"
+tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "out-dir-not-created"      # C-out: open_file stops creating the output directory
+file = "compass/log.py"
+old = "    pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)\n"
+new = ""
+tests = ["tests/test_cli.py"]
+
+[[mutant]]
+name = "nullshare-header-no-default"      # NS2: first_scan reads the header with a bare next(), so a log with no H raises again
+file = "tools/nullshare.py"
+old = "next((r[1] for r in recs if r[0] == \"H\"), None)"
+new = "next(r[1] for r in recs if r[0] == \"H\")"
+tests = ["tests/test_packaging.py"]

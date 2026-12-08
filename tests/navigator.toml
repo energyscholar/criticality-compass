@@ -1,0 +1,45 @@
+# A small one-dial line for the navigator tests (a test fixture, not a shakedown file): the fluct reader on short windows.
+[line]
+T = 1024                  # declared convention: a multiple of 64, so d = 64 and g = 32 are whole ticks
+a = [-1.0]                # corner a, box coordinates
+b = [1.0]                 # corner b
+primary = 0               # the dial whose coordinate strictly increases with tick
+null_check = false
+
+[find]
+scan_points = 17          # fixed by the instrument
+
+[hold]
+move = 16                 # declared convention, ticks
+L = 4                     # declared convention: the L-th consecutive streak step is LOST
+S = 4                     # declared convention: S consecutive stays make one follow step
+flat_advances_streak = true
+
+[read]
+w = 10                    # test value: a multiple of n_kicks + 1
+w_settle = 2              # test value
+n_kicks = 4               # unused by fluct
+amp = 0.5                 # unused by fluct
+
+[budget]
+min_hold = 10
+min_follow = 2
+
+[log]
+mode = "trace"
+
+[M]
+relation = "steering-path"
+direction = "dial-coordinate"
+provenance = "Steering"
+origin_ruling = "2026-11-15"
+across_sensors = "mean-after-reduce"
+across_reps = "mean"
+class = "interval-vs-zero"
+error = "replicate-se"
+n_rep = 3
+reduce = { fluct = "variance" }
+resolution = { z = 2.0 }
+selection = { find = "largest-min-abs-A" }
+keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
+discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }

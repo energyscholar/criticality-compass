@@ -1,0 +1,347 @@
+# Criticality Compass
+
+A small instrument that steers along one dial line of a system it cannot see, using only that system's sensor replies.
+
+The terms, as this README uses them:
+
+- **Plant:** the system being steered. It might be a simulator or a real machine. The instrument never sees its state, its parameters or its truth. It only sets dials, reads sensors and spends a sample budget, over the wire contract (`docs/wire-contract.md`).
+- **Dial:** one control input of the plant, set as a box coordinate in [-1, 1].
+- **Line:** a declared straight segment through the dial box, from corner `a` to corner `b`, cut into integer ticks 0..T. The instrument moves only along this line (and, when one is declared, along a follow axis on one more dial).
+- **Onset:** the point on the line where the plant's response slows the most, seen as a peak in a slowing reading (larger = slower). The instrument looks for that peak, brackets it and holds it.
+- **Probe:** one measurement at one tick: set the dials, then take `n_rep` pairs of reads (a settle read and a measure read), giving a reading `v` and its standard error `e`.
+- **Terminal:** the named way a session ends. Every session ends in exactly one terminal, and the terminal decides the exit status.
+
+The instrument has three states, named in the code FIND, OFFSET and HOLD. FIND scans the whole line for a peak. OFFSET is one extra scan, run when FIND's peak is wider than one bracket. HOLD keeps the peak centred with three probes per decision. Following is not a state: it is an effect of HOLD steps, which move the follow dial one step after enough consecutive stays.
+
+## Install
+
+Clone this repository, then `pip install .` from its root. It needs Python 3.11 or later, and numpy (`>=2.0,<3`) is its only dependency (`pyproject.toml`). The install provides the `compass` command; `python3 -m compass.cli` also works from a clone.
+
+`compass/_version.py` holds the literal `$Format:%H$` until `git archive` fills in the commit (`.gitattributes` marks it `export-subst`). A log written from a plain clone therefore records that literal in its header's `code` field. The `tree` field (a sha256 over the package's `.py` files) identifies the code in either case.
+
+## Running
+
+Three commands, each given here as the installed `compass` command; from the root of a clone, `python3 -m compass.cli` takes the same arguments.
+
+```
+compass run --settings FILE --transport "CMD ..." --run-id ID [--log MODE] --out DIR
+compass interpret LOG
+compass replay LOG
+```
+
+`run` runs one session against the plant the transport command reaches:
+
+- `--settings FILE`: the settings file (TOML; see Settings).
+- `--transport "CMD ..."`: any command whose stdin and stdout reach a plant that speaks the wire contract, for example `--transport "ssh PLANT_HOST"`. The string is split shell-style and spawned with its stdin and stdout piped. Only its sha256 is logged, never the command itself.
+- `--run-id ID`: 16 lowercase hex characters. Anything else is refused.
+- `--log MODE`: `quiet`, `steps`, `io` or `trace` (see Log modes). The default is the settings file's `[log] mode`.
+- `--out DIR`: the directory the log `DIR/<run-id>.jsonl` is written to. It is created if it is missing. The file is opened for append.
+
+In the deployment, the instrument host and the plant host are two separate machines. The instrument runs on its own host and reaches the plant host only through the transport. Everything the plant knows about its own truth stays on the plant host, where a separate scorer reads it after the session.
+
+The exit status of `run` is the terminal's outcome code (`OUTCOME` in `compass/tables.py`):
+
+| exit | meaning | terminals |
+|---|---|---|
+| 0 | the instrument ran, and the terminal is its result | `HORIZON`, `NO_ONSET`, `LOST`, `BOX_EDGE`, `LINE_END` |
+| 2 | the wire failed | `WIRE_MALFORMED`, `PLANT_ABSENT` |
+| 3 | the settings or the run id were refused | `REFUSED_SETTINGS` |
+| 4 | an internal fault: a table cell that real readings cannot reach | `INTERNAL` |
+
+Refused settings or a refused run id open no session, and one sentence on stderr says why. With refused settings and a good run id, the log gets one O record and no header. A refused run id names no log file, so none is written. `interpret LOG` prints the log's plain-language rendering and exits 0 (see The interpreter). `replay LOG` prints its verdict and exits 0 for `Same()`, 1 for `Mismatch(step=..., field=...)` and 2 for `NotReplayable(mode=...)` (see Replay).
+
+A local example that needs no plant: `--transport "true"` closes at once, so the session ends `PLANT_ABSENT` with exit 2. The fixture logs in trace mode, so the log holds the hello request, its empty reply and the O record, with no header.
+
+```
+compass run --settings tests/navigator.toml --transport "true" --run-id 0123456789abcdef --out /tmp/compass-out
+compass interpret /tmp/compass-out/0123456789abcdef.jsonl
+```
+
+## Settings
+
+A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`, `[read]`, `[budget]`, `[log]` and `[M]` (`compass/settings.py`). Every key is required except the ones with a default and `[follow] dial`, and no other key or table may appear. A file that breaks any rule is refused (`REFUSED_SETTINGS`, exit 3) with one sentence naming what is wrong; nothing in the parse raises.
+
+| key | type and rule | default |
+|---|---|---|
+| `line.T` | int ≥ 64, a multiple of 64 (so d = T/16, d/2 and g = T/32 are whole ticks) | none |
+| `line.a`, `line.b` | the two corners: lists of numbers, one per dial, the same length | none |
+| `line.primary` | int ≥ 0, a dial of the line; unless `null_check`, its coordinate strictly increases from `a` to `b` | none |
+| `line.null_check` | bool. True: the corners must be equal (see Null check) | `false` |
+| `follow.dial` | optional int ≥ 0, a dial of the line: the follow axis | absent |
+| `find.scan_points` | must be 17 (fixed by the instrument) | none |
+| `hold.move` | int ≥ 1: ticks per HOLD move | none |
+| `hold.L` | int ≥ 1: the L-th consecutive streak step is `LOST` | none |
+| `hold.S` | int ≥ 1: S consecutive stays make one follow step | none |
+| `hold.flat_advances_streak` | bool: whether a `flat` call advances the streak | `true` |
+| `read.w` | int ≥ 2: the measure-read window, a multiple of `n_kicks + 1` | none |
+| `read.w_settle` | int ≥ 1: the settle-read window | none |
+| `read.n_kicks` | int ≥ 1: kicks per measure read (used by the response reader) | none |
+| `read.amp` | finite number with \|amp\| ≤ 1: the kick amplitude | none |
+| `budget.min_hold` | int ≥ 10 (see Budget viability) | `10` |
+| `budget.min_follow` | int ≥ 2 (see Budget viability) | `2` |
+| `log.mode` | one of `quiet`, `steps`, `io`, `trace` | `steps` |
+
+Every corner, and with a follow axis both ends of the follow path, must lie in the box [-1, 1]; with a follow axis this holds only when the follow dial's coordinate is -1 at both corners. `[M]` is the declaration; its keys are listed under Origin declaration and M.
+
+The test fixture `tests/navigator.toml` is a complete example, a one-dial line read by the fluct reader. It is quoted here without the nine fixed `[M]` words, which are listed under Origin declaration and M:
+
+```toml
+[line]
+T = 1024
+a = [-1.0]
+b = [1.0]
+primary = 0
+null_check = false
+
+[find]
+scan_points = 17
+
+[hold]
+move = 16
+L = 4
+S = 4
+flat_advances_streak = true
+
+[read]
+w = 10
+w_settle = 2
+n_kicks = 4
+amp = 0.5
+
+[budget]
+min_hold = 10
+min_follow = 2
+
+[log]
+mode = "trace"
+
+[M]
+n_rep = 3
+reduce = { fluct = "variance" }
+resolution = { z = 2.0 }
+selection = { find = "largest-min-abs-A" }
+keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
+discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }
+```
+
+`settings/shakedown/v1/` holds the shakedown settings files, one per world class: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
+
+## Positions and the line
+
+The instrument never sends a free dial vector. Every `set` is built from a `BoxPoint` (`compass/wire/channel.py`): an integer tick 0..T on the line from `a` to `b`, and an integer follow index j in 0..J. Its dial vector is
+
+```
+u = a + (tick / T) (b - a) + (j / J) f
+```
+
+With no follow axis, J = 1 and f = 0. With a follow axis, J = 16 (`FOLLOW_STEPS`) and f is +2 on the follow dial and 0 elsewhere, so each follow step moves that dial 1/16 of its axis, from -1 toward +1. A `BoxPoint` whose corners or follow ends leave [-1, 1] cannot be built, so a value outside the box cannot be sent.
+
+FIND probes the ticks `0, d, ..., 16d` (d = T/16). OFFSET probes `d/2 + i d` for i = 0..15. HOLD probes `(c - g, c, c + g)` around its centre c, with g = T/32.
+
+## Budget viability
+
+After the plant's hello and before any `set`, the settings are checked against the plant (`settings.ready`):
+
+- the line has as many dials as the plant;
+- the run fits the budget: `(34 + 3 N_min) n_rep (w + w_settle) <= budget`, where N_min is `min_hold`, or with a follow axis `max(min_hold, (min_follow + 1) S)`;
+- the reader can be served: the response reader needs at least one actuator.
+
+A failure ends the session as `REFUSED_SETTINGS` (exit 3), with the header already logged.
+
+## Phases
+
+The navigator (`compass/navigator.py`) is a pure step `decide(state, cells)` over two generated tables, the call table and the phase table (`compass/tables.py`), and one I/O loop around it.
+
+- **FIND** reads 17 probes and forms one path over them; each edge's A is the later probe's reading minus the earlier one's, classed `SIG+`, `UNRES` or `SIG-`. Dropping the `UNRES` edges, each adjacent (`SIG+`, `SIG-`) pair is a candidate peak; the candidate whose smaller |A| of its two flanks is largest is selected (`selection.find = "largest-min-abs-A"`). A span of exactly 2d is the bracket, and HOLD starts at its midpoint. A wider span runs OFFSET. No candidate, or a refused reading, ends in `NO_ONSET`.
+- **OFFSET** reads 16 probes between the FIND ticks and pairs adjacent edges only, so its bracket is always 2d. No candidate, or a refused reading, ends in `NO_ONSET`.
+- **HOLD** reads the triple, looks its cell up in the call table and applies the phase table's effect. `raise` and `lower` move the centre by `move` ticks; `stay` keeps it; `no-signal` (and `flat`, when `flat_advances_streak` is true) advances the streak, and the L-th consecutive streak step ends in `LOST`. With `flat_advances_streak` false, `flat` holds the streak without advancing or resetting it. With a follow axis, the S-th consecutive stay is a follow step: the follow index rises by one and HOLD resumes at the same centre.
+
+The phase table is generated from L, S, the flag and the axis kind, and checked to be total and unique over every (state, event) pair (test T2).
+
+## The probe
+
+A probe at one tick (`readers.py`, `navigator._probe`): one `set`, then n_rep times a settle read of `w_settle` samples (empty drive, logged, never steering) and a measure read of `w` samples carrying the reader's drive. Each measure read gives one reading. `probe` is the one place the n_rep readings become (v, e): v is their mean, and e is their sample standard deviation (ddof 1) divided by sqrt(n_rep). A non-finite reading makes v non-finite, and the kernel door then refuses the whole decision as `NOT_EVALUATED`.
+
+## Terminals
+
+Nine terminals (`TERMINALS` in `compass/tables.py`), each with one sentence in the interpreter:
+
+- `HORIZON`: the plant refused a read for budget.
+- `NO_ONSET`: a scan found no peak, or a reading in the scan could not be evaluated.
+- `LOST`: L consecutive HOLD steps found no signal (or were flat, when flat advances the streak).
+- `BOX_EDGE`: the next HOLD triple would have left 0..T; the centre is unchanged.
+- `LINE_END`: a follow step would pass the end of the follow axis.
+- `WIRE_MALFORMED`: the plant sent a reply the wire contract does not allow, or an unrequested bye.
+- `PLANT_ABSENT`: the transport closed without a reply.
+- `REFUSED_SETTINGS`: the settings or run id were refused at parse, or the settings do not fit this plant.
+- `INTERNAL`: a table cell that real readings cannot reach (an `UNREACHABLE` call, or a wide bracket from OFFSET).
+
+Every terminal except a lost transport sends one `bye`. The O record carries the reply hash taken after it.
+
+## Readers
+
+A reader turns one measure read's window (w samples of m sensors) into one slowing reading, larger = slower (`compass/readers.py`). Each reduces every sensor's window first, then takes the mean across sensors. The settings choose one with `[M] reduce.<reader>`.
+
+| reader | `[M]` words | reading | drive |
+|---|---|---|---|
+| `fluct` | `reduce.fluct = "variance"` | the population variance of each sensor's window | none |
+| `memory` | `reduce.memory = "lag1-autocorrelation"` | the lag-one autocorrelation of each sensor's window | none |
+| `response` | `reduce.response = "negative-recovery-rate"`, `drive = "all-actuators"` | minus the recovery rate of the kick-triggered average | kicks |
+
+The response reader places `n_kicks` kicks at `t_j = (j + 1) w / (n_kicks + 1)`, each driving all k actuators at once at amplitude `amp`. It takes the baseline from the same read's samples before the first kick, averages the response over the kicks, fits the least-squares decay factor phi, and reads `log(phi)`. A window a reader cannot fit (a constant window for memory, phi ≤ 0 for response) gives a non-finite reading. That reading is refused at the kernel door; the reader itself never raises, guards or replaces it.
+
+## The call table
+
+A HOLD cell is the classes of (A_lo, A_hi, B) for the triple's readings (r0, r1, r2): A_lo = r1 - r0, A_hi = r2 - r1, B = r2 - r0. Each value's interval [a - z s, a + z s] lies above zero (`SIG+`), below it (`SIG-`) or across it (`UNRES`). The table below is every row `tables.CALL` holds, the 27 rows test T1 is written from plus the `NOT_EVALUATED` row.
+
+| A_lo | A_hi | B | call |
+|---|---|---|---|
+| `SIG-` | `SIG-` | `SIG-` | lower |
+| `SIG-` | `SIG-` | `UNRES` | UNREACHABLE |
+| `SIG-` | `SIG-` | `SIG+` | UNREACHABLE |
+| `SIG-` | `UNRES` | `SIG-` | lower |
+| `SIG-` | `UNRES` | `UNRES` | lower |
+| `SIG-` | `UNRES` | `SIG+` | UNREACHABLE |
+| `SIG-` | `SIG+` | `SIG-` | no-signal |
+| `SIG-` | `SIG+` | `UNRES` | no-signal |
+| `SIG-` | `SIG+` | `SIG+` | no-signal |
+| `UNRES` | `SIG-` | `SIG-` | lower |
+| `UNRES` | `SIG-` | `UNRES` | lower |
+| `UNRES` | `SIG-` | `SIG+` | UNREACHABLE |
+| `UNRES` | `UNRES` | `SIG-` | lower |
+| `UNRES` | `UNRES` | `UNRES` | flat |
+| `UNRES` | `UNRES` | `SIG+` | raise |
+| `UNRES` | `SIG+` | `SIG-` | UNREACHABLE |
+| `UNRES` | `SIG+` | `UNRES` | raise |
+| `UNRES` | `SIG+` | `SIG+` | raise |
+| `SIG+` | `SIG-` | `SIG-` | stay |
+| `SIG+` | `SIG-` | `UNRES` | stay |
+| `SIG+` | `SIG-` | `SIG+` | stay |
+| `SIG+` | `UNRES` | `SIG-` | UNREACHABLE |
+| `SIG+` | `UNRES` | `UNRES` | raise |
+| `SIG+` | `UNRES` | `SIG+` | raise |
+| `SIG+` | `SIG+` | `SIG-` | UNREACHABLE |
+| `SIG+` | `SIG+` | `UNRES` | UNREACHABLE |
+| `SIG+` | `SIG+` | `SIG+` | raise |
+| `NOT_EVALUATED` | | | no-signal |
+
+`NOT_EVALUATED` is the whole cell when a reading was refused at the kernel door: it carries no signal. `raise` moves the centre to higher ticks and `lower` to lower ones. An `UNREACHABLE` cell cannot come from real readings, because B is the sum of the two A values; the navigator ends it in `INTERNAL`.
+
+## Origin declaration and M
+
+`compass/steering.py` is the one door to the kernel. It declares, under the Origin's ruling, pending kernel revision:
+
+- **D:** the instrument's own probe readings, finite reals, one per probe.
+- **T:** a directed path over the probes of one decision, each edge from the larger commanded dial coordinate to the smaller. The settings refuse a line whose primary coordinate does not strictly increase with tick, so dial order is tick order.
+- **P:** Steering, a provenance the upstream kernel does not define.
+- **A:** only the declared reductions and a uniform shift before A. A non-finite reading is refused at the door, as a value.
+
+`compass/kernel.py` is a Python subset of an upstream kernel: the door types and the operators A (`A[e] = x[src] - x[tgt]`) and B (each edge plus the sum over the edges leaving its target). R is not evaluated: rho_base and chi_0 are not declared, so R is the value `NOT_EVALUATED`. For the upstream provenance and licence, see NOTICE.
+
+`[M]` must hold exactly these keys (`steering.parse_m`), or the settings are refused:
+
+- fixed words: `relation = "steering-path"`, `direction = "dial-coordinate"`, `provenance = "Steering"`, `origin_ruling = "2026-11-15"`, `across_sensors = "mean-after-reduce"`, `across_reps = "mean"`, `class = "interval-vs-zero"`, `error = "replicate-se"`, `selection.find = "largest-min-abs-A"`;
+- exactly one `reduce.<reader>` with that reader's words (see Readers);
+- `resolution.z`, a finite number > 0, and `n_rep`, an int ≥ 2;
+- `keeps.<item>` and `discards.<item>` for `reduce`, `across_sensors`, `across_reps` and `class`: texts of 1 to 120 characters.
+
+## Log modes
+
+The log is JSONL, format `compass-log/1`, one JSON array per line, flushed per line and append-only (`compass/log.py`). Record kinds:
+
+- `H`: the header, once, after the hello: the run id, `code`, `tree`, the transport hash, `settings_sha`, the parsed settings, the hello, the log format and the mode. It holds no host, user or path.
+- `P [phase, step]` on each phase entry; `R [spent, tick, rep, v, yhash]` per read (`"z"` for a settle read, `"x"` for a non-finite reading); `S [step, phase, cellcode, call, centre, follow_index]` per decision.
+- `Q` / `A`: each wire request and reply, verbatim. `K [step, A[], B[], "NE"]`: the kernel values per decision.
+- `O [terminal, steps, reads, spent, lo_tick, hi_tick, reply_sha256]`: once, last.
+
+| mode | records | size bound in bytes (`log.bound`) |
+|---|---|---|
+| `quiet` | H, O | 4336 |
+| `steps` (default) | H, P, R, S, O | 4096 + 88 reads + 64 steps + 32 phases + 240 |
+| `io` | H, P, R, S, Q, A, O | the steps bound + (length + 8) per wire line |
+| `trace` | all eight kinds | the io bound + 128 per step |
+
+Only `io` and `trace` record raw sensor data, inside the A lines. A reply line that is not JSON is stored as a string and can exceed the bound.
+
+## Replay
+
+`replay` (`compass/replay.py`) recomputes every decision from the log alone. The settings come from the header's parsed settings, `[M]` included. The measure readings are the R records that are not settle reads, with `"x"` read back as NaN, so the door refuses it again. Each decision takes the readings its state needs, forms the probes and cells with the same code the run used, and steps `decide`. Every produced (step, phase, cellcode, call, centre, follow_index) is compared with the logged S record, field by field.
+
+- `Same()`: every decision matches (exit 0).
+- `Mismatch(step, field)`: the first field that differs; a log that runs out of readings is `Mismatch(step, "readings")` (exit 1).
+- `NotReplayable("quiet")`: a quiet log has no R or S records (exit 2).
+- `NotReplayable("no-header")`: the log has no H record, as when the plant closed before the hello (exit 2).
+- `NotReplayable("not-a-log")`: a line is not JSON, or fails the record check (exit 2).
+
+Replay gives a verdict for a log, for any prefix of one, and for any text whose lines fail the record check (kind, field count, the header's mode and settings, the readings). A text that passes that check but carries other malformed values is out of scope.
+
+The terminal is checked only when `decide` produced it; `HORIZON`, `WIRE_MALFORMED`, `PLANT_ABSENT` and `REFUSED_SETTINGS` come from outside `decide`. A log without an O record is a prefix and is not a mismatch.
+
+## The interpreter
+
+`interpret` (`compass/interpret.py`) renders a log in plain language from the log alone. It never sees truth; a scored account is the scorer's. Its output is paragraphs separated by one blank line:
+
+- the header's: which mode the run was logged in and what that mode did not record, then the plant's hello (dials, actuators, sensors and budget). A log with no header says the run ended before its session opened.
+- one per phase entry, in order: a scan says from which step it ran, how many reads it took and whether it bracketed a peak, found a wider one, found none, or met a reading it could not evaluate; a HOLD paragraph gives its decisions and reads, the range of its centre, the highest follow index and the count of each call.
+- the end's: the steps, reads and samples spent, the last bracket, and the terminal's sentence; or, with no O record, that the run is in progress and has neither passed nor failed.
+
+Every number printed is a field of one record or a count of records within its paragraph. Only complete lines are read, so every prefix of a log renders. A line that is not a `compass-log/1` record gives one sentence saying the text cannot be read as a compass log.
+
+A sample rendering will be added after the first scored sessions.
+
+## Null check
+
+A null-check line (`null_check = true`) has equal corners, so every probe sits at the same point; it is declared and never scored. On such a line the first scan should see pure noise, and most of its edges should be `UNRES`. `python3 tools/nullshare.py LOG...` recomputes the classes of the first scan of each log from its R records and counts the `UNRES` share. It compares the share with p0, the pure-noise `UNRES` share for the logs' n_rep and z, found by a seeded Monte Carlo through the same probe and steering code (p0 ≈ 0.88 for n_rep = 3, z = 2). A log with no header record has no first scan: it counts zero edges, and one line `<file>: no header, not counted` names it. With no edges at all it prints `no edges: no verdict` and exits 0. Otherwise it prints the counts, p0, the threshold and the verdict: the settings version is rejected when the share is below p0 - 2 sqrt(p0 (1 - p0) / edges).
+
+## Wire contract
+
+`docs/wire-contract.md` is the only agreement between the instrument and a plant, and it is the authority; this is a summary. It is line-delimited JSON over a byte stream; requests and replies alternate, and the instrument speaks first. There are four requests: `hello`, `set`, `read` and `bye`. A `read` runs the plant forward w samples with an optional kick drive and returns the m sensors' samples and the budget spent. There are exactly two refusal words: `budget` (a read past the remaining budget) and `malformed` (anything else). No message can carry truth, state, names, units or a reset. Both sides compute a sha256 over every reply line, and the instrument writes it in its O record.
+
+## Tests
+
+- `python3 tests/run.py` runs every `tests/test_*.py` script and prints `ok NAME` or `FAIL NAME`; it exits 1 on any failure.
+- `python3 tests/mutants.py` applies each row of `tests/mutants.toml` to a temporary copy of the tree (`compass/`, `tests/`, `tools/`, `docs/` and `pyproject.toml`) and expects the named tests to turn RED. A mutant row names a file, an `old` text, its `new` replacement and the test scripts that must catch it. A row whose `old` text is absent is BROKEN; one whose tests stay green SURVIVED. It exits 0 only when every row is RED.
+- `python3 tests/mutants.py --self` checks the runner itself on a one-file tree.
+- `python3 tools/loc.py` prints the code-line count of each module, the totals and the number of mutant rows.
+
+## Budget
+
+The module map and its size budget. Code lines are counted by `tools/loc.py` (lines with a token that is not a comment, a docstring or layout); the caps are `CAPS` and `TOTAL` in `tests/test_packaging.py`, and test X-loc fails any module over its cap, or not in this table.
+
+| module | purpose | code lines | cap |
+|---|---|---|---|
+| `compass/__init__.py` | package marker | 0 | 0 |
+| `compass/_version.py` | the commit, filled in by `git archive` | 1 | 1 |
+| `compass/cli.py` | the command line: run, interpret, replay | 55 | 120 |
+| `compass/interpret.py` | the plain-language rendering of a log | 62 | 200 |
+| `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
+| `compass/log.py` | the one writer of the run log | 44 | 120 |
+| `compass/navigator.py` | the pure decision step and the one I/O loop | 140 | 350 |
+| `compass/readers.py` | the three readers, the probe and the reply hash | 58 | 200 |
+| `compass/replay.py` | recompute a log's decisions, and the one record door | 54 | 100 |
+| `compass/settings.py` | the settings parse, run-id check and viability check | 96 | 150 |
+| `compass/steering.py` | the one door to the kernel, `M` and the cells | 76 | 120 |
+| `compass/tables.py` | the alphabet and every total table | 62 | 150 |
+| `compass/wire/__init__.py` | package marker | 0 | 0 |
+| `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
+| `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
+| **compass total** | | **884** | **2000** |
+
+| tool | purpose | code lines | cap |
+|---|---|---|---|
+| `tools/loc.py` | the code-line counter | 19 | none |
+| `tools/nullshare.py` | the null check | 32 | 35 |
+
+The tests total 693 code lines, and `tests/mutants.toml` holds 63 mutant rows.
+
+## Status
+
+So far the instrument has passed unit tests and mutant checks only. No live two-host session has run yet, and there are no scored results.
+
+## History
+
+The earlier tree is archived privately. Docstrings that cite `legacy-5c719ce` refer to that archived tree.
+
+## License
+
+Apache-2.0; see LICENSE and NOTICE.
