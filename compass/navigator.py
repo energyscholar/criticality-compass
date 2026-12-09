@@ -6,7 +6,7 @@ Reads  : the Settings, the channel's typed replies, and the cells `steering` for
 Phases : FIND reads 17 probes at d = T/16 and forms one STEERING path over them. Dropping UNRES edges, each adjacent (SIG+, SIG-) pair
          is a candidate; the one whose smaller |A| of its two flanks is largest is selected ([M] selection.find). A span of exactly 2d
          is the bracket; a wider one runs the one offset scan of 16 probes at d/2 + i d, whose candidates are adjacent edge pairs only,
-         so its bracket is 2d. HOLD starts at the bracket's midpoint with g = T/32 and reads the triple (c - g, c, c + g); the call table
+         so its bracket is 2d. HOLD starts at the bracket's midpoint with g = T/g_div (the declared hold.g_div, 16 or 32) and reads the triple (c - g, c, c + g); the call table
          and the phase table give the effect. A move whose next triple would leave 0..T is BOX_EDGE (the centre is unchanged); a
          follow step past the axis end is LINE_END. The terminals are values: `decide` returns "go" or a terminal name.
 Wire   : every terminal except a lost transport sends one bye (the channel's phase table sends nothing after a zero-byte close), and
@@ -49,7 +49,7 @@ class State:
 def start(s):
     """The FIND state for these settings."""
     table = tables.phase_table(s.L, s.S, s.flat_advances, s.axis)
-    return State(Rules(s.T, s.T // 16, s.T // 32, s.move, s.J, table), ("FIND",))
+    return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table), ("FIND",))
 
 
 def ticks(state):

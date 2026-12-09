@@ -167,8 +167,20 @@ def n11():
     return ok
 
 
+def n12():
+    # HOLD probes sit at the centre +- T // g_div: 16 when declared, 32 when g_div is absent, and g_div = 8 is refused
+    def hold_ticks(**hold):
+        d = tomllib.loads((ROOT / "tests/navigator.toml").read_text())
+        d["hold"].update(hold)
+        s = settings.build(d)
+        return s if type(s) is tables.Refused else navigator.ticks(held(s, 512))
+    d = tomllib.loads((ROOT / "tests/navigator.toml").read_text())
+    return (hold_ticks(g_div=16) == [448, 512, 576] and hold_ticks() == [480, 512, 544]
+            and type(hold_ticks(g_div=8)) is tables.Refused and "g_div" not in d["hold"])
+
+
 bad = 0
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11)):
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12)):
     try:
         ok = check()
     except Exception as e:
