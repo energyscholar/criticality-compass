@@ -43,7 +43,7 @@ The exit status of `run` is the terminal's outcome code (`OUTCOME` in `compass/t
 
 | exit | meaning | terminals |
 |---|---|---|
-| 0 | the instrument ran, and the terminal is its result | `HORIZON`, `NO_ONSET`, `LOST`, `BOX_EDGE`, `LINE_END` |
+| 0 | the instrument ran, and the terminal is its result | `HORIZON`, `NO_ONSET`, `CANT_TELL`, `LOST`, `BOX_EDGE`, `LINE_END` |
 | 2 | the wire failed | `WIRE_MALFORMED`, `PLANT_ABSENT` |
 | 3 | the settings or the run id were refused | `REFUSED_SETTINGS` |
 | 4 | an internal fault: a table cell that real readings cannot reach | `INTERNAL` |
@@ -155,8 +155,8 @@ A failure ends the session as `REFUSED_SETTINGS` (exit 3), with the header alrea
 
 The navigator (`compass/navigator.py`) is a pure step `decide(state, cells)` over two generated tables, the call table and the phase table (`compass/tables.py`), and one I/O loop around it.
 
-- **FIND** reads 17 probes and forms one path over them; each edge's A is the later probe's reading minus the earlier one's, classed `SIG+`, `UNRES` or `SIG-`. Dropping the `UNRES` edges, each adjacent (`SIG+`, `SIG-`) pair is a candidate peak; the candidate whose smaller |A| of its two flanks is largest is selected (`selection.find = "largest-min-abs-A"`). A span of exactly 2d is the bracket, and HOLD starts at its midpoint. A wider span runs OFFSET. No candidate, or a refused reading, ends in `NO_ONSET`.
-- **OFFSET** reads 16 probes between the FIND ticks and pairs edges as FIND does, dropping UNRES, and its candidate at any width starts HOLD at its midpoint. No candidate, or a refused reading, ends in `NO_ONSET`.
+- **FIND** reads 17 probes and forms one path over them; each edge's A is the later probe's reading minus the earlier one's, classed `SIG+`, `UNRES` or `SIG-`. Dropping the `UNRES` edges, each adjacent (`SIG+`, `SIG-`) pair is a candidate peak; the candidate whose smaller |A| of its two flanks is largest is selected (`selection.find = "largest-min-abs-A"`). A span of exactly 2d is the bracket, and HOLD starts at its midpoint. A wider span runs OFFSET. With no candidate the end depends on the scan: every edge resolved (no `UNRES`) ends in `NO_ONSET`; some edge `UNRES` (a peak may be hidden in it) ends in `CANT_TELL`; a refused reading ends in `CANT_TELL`.
+- **OFFSET** reads 16 probes between the FIND ticks and pairs edges as FIND does, dropping UNRES, and its candidate at any width starts HOLD at its midpoint. OFFSET is entered only after FIND resolved a rise and a fall, so an OFFSET scan with no candidate (resolved or not), or with a refused reading, disagrees with the first scan and ends in `CANT_TELL`.
 - **HOLD** reads the triple, looks its cell up in the call table and applies the phase table's effect. `raise` and `lower` move the centre by `move` ticks; `stay` keeps it; `no-signal` (and `flat`, when `flat_advances_streak` is true) advances the streak, and the L-th consecutive streak step ends in `LOST`. With `flat_advances_streak` false, `flat` holds the streak without advancing or resetting it. With a follow axis, the S-th consecutive stay is a follow step: the follow index rises by one and HOLD resumes at the same centre.
 
 The phase table is generated from L, S, the flag and the axis kind, and checked to be total and unique over every (state, event) pair (test T2).
@@ -167,10 +167,11 @@ A probe at one tick (`readers.py`, `navigator._probe`): one `set`, then n_rep ti
 
 ## Terminals
 
-Nine terminals (`TERMINALS` in `compass/tables.py`), each with one sentence in the interpreter:
+Ten terminals (`TERMINALS` in `compass/tables.py`), each with one sentence in the interpreter:
 
 - `HORIZON`: the plant refused a read for budget.
-- `NO_ONSET`: a scan found no peak, or a reading in the scan could not be evaluated.
+- `NO_ONSET`: a FIND scan resolved every edge and found no rise followed by a fall: no peak between the first and last probe at this spacing. The reading was still rising toward an end of the line, so a peak at or beyond an end is not excluded; it does not mean "not critical".
+- `CANT_TELL`: the instrument could not tell: a scan left some edges unresolved and resolved no peak among the rest, a reading in the scan could not be evaluated, or the offset scan did not confirm the first scan's peak.
 - `LOST`: L consecutive HOLD steps found no signal (or were flat, when flat advances the streak).
 - `BOX_EDGE`: the next HOLD triple would have left 0..T; the centre is unchanged.
 - `LINE_END`: a follow step would pass the end of the follow axis.
@@ -286,7 +287,7 @@ The terminal is checked only when `decide` produced it; `HORIZON`, `WIRE_MALFORM
 `interpret` (`compass/interpret.py`) renders a log in plain language from the log alone. It never sees truth; a scored account is the scorer's. Its output is paragraphs separated by one blank line:
 
 - the header's: which mode the run was logged in and what that mode did not record, then the plant's hello (dials, actuators, sensors and budget). A log with no header says the run ended before its session opened.
-- one per phase entry, in order: a scan says from which step it ran, how many reads it took and whether it bracketed a peak, found a wider one, found none, or met a reading it could not evaluate; a HOLD paragraph gives its decisions and reads, the range of its centre, the highest follow index and the count of each call.
+- one per phase entry, in order: a scan says from which step it ran, how many reads it took and whether it bracketed a peak, found a wider one, found none (every edge resolved), left some edges unresolved, or met a reading it could not evaluate; a HOLD paragraph gives its decisions and reads, the range of its centre, the highest follow index and the count of each call.
 - the end's: the steps, reads and samples spent, the last bracket, and the terminal's sentence; or, with no O record, that the run is in progress and has neither passed nor failed.
 
 Every number printed is a field of one record or a count of records within its paragraph. Only complete lines are read, so every prefix of a log renders. A line that is not a `compass-log/1` record gives one sentence saying the text cannot be read as a compass log.
@@ -317,7 +318,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/__init__.py` | package marker | 0 | 0 |
 | `compass/_version.py` | the commit, filled in by `git archive` | 1 | 1 |
 | `compass/cli.py` | the command line: run, interpret, replay | 62 | 120 |
-| `compass/interpret.py` | the plain-language rendering of a log | 64 | 200 |
+| `compass/interpret.py` | the plain-language rendering of a log | 67 | 200 |
 | `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
 | `compass/log.py` | the one writer of the run log | 44 | 120 |
 | `compass/navigator.py` | the pure decision step and the one I/O loop | 140 | 350 |
@@ -325,18 +326,18 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/replay.py` | recompute a log's decisions, and the one record door | 54 | 100 |
 | `compass/settings.py` | the settings parse, run-id check and viability check | 97 | 150 |
 | `compass/steering.py` | the one door to the kernel, `M` and the cells | 87 | 120 |
-| `compass/tables.py` | the alphabet and every total table | 62 | 150 |
+| `compass/tables.py` | the alphabet and every total table | 63 | 150 |
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **905** | **2000** |
+| **compass total** | | **909** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
 | `tools/loc.py` | the code-line counter | 19 | none |
 | `tools/nullshare.py` | the null check | 32 | 35 |
 
-The tests total 766 code lines, and `tests/mutants.toml` holds 69 mutant rows.
+The tests total 796 code lines, and `tests/mutants.toml` holds 74 mutant rows.
 
 ## Status
 

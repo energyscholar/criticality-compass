@@ -124,7 +124,7 @@ def n5():
 
 def n6():
     term, c, recs = go(conf(), Plant(lambda u, n, w: peak(u, n, w) if w == 2 else 1.0, end=(400, schema.REFUSED)))
-    return term == "NO_ONSET" and sum(r[0] == "R" and r[4] == "z" for r in recs) == FIND_READS // 2
+    return term == "CANT_TELL" and sum(r[0] == "R" and r[4] == "z" for r in recs) == FIND_READS // 2
 
 
 def n7():
@@ -154,7 +154,8 @@ def n10():
 
 def n11():
     after = lambda later: (lambda u, n, w: peak(u, n, w) if n <= FIND_READS else later(u))
-    runs = {"HORIZON": (conf(), Plant(peak, end=(300, schema.REFUSED))), "NO_ONSET": (conf(), Plant(lambda u, n, w: 1.0)),
+    runs = {"HORIZON": (conf(), Plant(peak, end=(300, schema.REFUSED))), "CANT_TELL": (conf(), Plant(lambda u, n, w: 1.0)),
+            "NO_ONSET": (conf(), Plant(lambda u, n, w: 2.0 + u[0])),
             "LOST": (conf(), Plant(after(lambda u: 1.0))), "BOX_EDGE": (conf(), Plant(after(lambda u: 2.0 + u[0]))),
             "LINE_END": (conf(True), Plant(peak, dials=2)), "WIRE_MALFORMED": (conf(), Plant(peak, end=(5, b"junk\n"))),
             "PLANT_ABSENT": (conf(), Plant(peak, end=(5, b""))), "REFUSED_SETTINGS": (conf(), Plant(peak, budget=1000))}
@@ -204,8 +205,29 @@ def n16():
             and all(type(settings.ready(s, ch.Hello(len(s.a), 1, 1, 10 ** 6 if k in big else 200000))) is not tables.Refused for k, s in got.items()))
 
 
+def n17():
+    # FIND with every edge SIG+ ends NO_ONSET; a fully resolved no-pair OFFSET scan ends CANT_TELL (pure decide)
+    term, _, recs = go(conf(), Plant(lambda u, n, w: 2.0 + u[0]))
+    off = navigator.decide(dataclasses.replace(navigator.start(conf()), key=("OFFSET",)), scan([P] * 16))
+    return term == "NO_ONSET" and not any(r[0] == "P" and r[1] == "OFFSET" for r in recs) and (off[0].said, off[1]) == ("none", "CANT_TELL")
+
+
+def n18():
+    # a scan with UNRES edges and no pair ends CANT_TELL, in FIND (a run) and in OFFSET (pure decide)
+    term, _, recs = go(conf(), Plant(lambda u, n, w: 2.0 + min(u[0], 0)))
+    off = navigator.decide(dataclasses.replace(navigator.start(conf()), key=("OFFSET",)), scan([P] * 8 + [U] * 8))
+    return term == "CANT_TELL" and [r[4] for r in recs if r[0] == "S"][-1] == "unresolved" and (off[0].said, off[1]) == ("unresolved", "CANT_TELL")
+
+
+def n19():
+    # a reading refused at the kernel door ends CANT_TELL, said "refused", from FIND and from OFFSET
+    s, cells = conf(), steering.Cells(tables.NOT_EVALUATED, (), (), steering.R)
+    return all((lambda r: (r[0].said, r[1]) == ("refused", "CANT_TELL"))(navigator.decide(dataclasses.replace(navigator.start(s), key=k), cells))
+               for k in (("FIND",), ("OFFSET",)))
+
+
 bad = 0
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16)):
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16), ("N17", n17), ("N18", n18), ("N19", n19)):
     try:
         ok = check()
     except Exception as e:

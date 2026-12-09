@@ -9,7 +9,7 @@ import builtins, dataclasses, io, json, math, pathlib, re, sys, tomllib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from compass import log, navigator, settings
-from compass.interpret import CANNOT, interpret
+from compass.interpret import CANNOT, STOPPED, interpret
 from compass.replay import Mismatch, NotReplayable, Same, replay
 from compass.wire import channel as ch, schema
 
@@ -18,12 +18,14 @@ GARBAGE = ["not json\n", "[1, 2]\n", '{"H": 1}\n', '["Z", 1]\n', '["S"]\n', '["O
 
 
 class Script:
+    dials = 2
+
     def __init__(self):
         self.u, self.n, self.spent, self.out = None, 0, 0, b""
 
     def write(self, line):
         q = json.loads(line)
-        self.out = {"hello": lambda: schema.hello(2, 1, 1, 10 ** 9), "set": lambda: self.put(q["set"]),
+        self.out = {"hello": lambda: schema.hello(self.dials, 1, 1, 10 ** 9), "set": lambda: self.put(q["set"]),
                     "read": lambda: self.read(q["read"]["window"]), "bye": lambda: schema.BYE}[next(iter(q))]()
 
     def put(self, u):
@@ -161,8 +163,28 @@ def i_plural():
             and "after 1 step and 1 read" in interpret(text(1, 1, 1, 1)))
 
 
+def i_cant_tell():
+    """A real unresolved run and a real none run each render to their own STOPPED sentence, not the CANNOT text."""
+    class Flat(Script):
+        dials = 1
+
+        def read(self, w):
+            self.n, self.spent = self.n + 1, self.spent + w
+            a = self.level(self.u)
+            return schema.REFUSED if self.n >= 300 else schema.y([[a * (-1) ** t] for t in range(w)], self.spent)
+
+    def text(level):
+        d = tomllib.loads((ROOT / "tests/navigator.toml").read_text())
+        p, out = Flat(), io.StringIO()
+        p.level = level
+        navigator.run(settings.build(d), ch.Channel(p, p), log.open("steps", out))
+        return out.getvalue()
+    want = (("unresolved", lambda u: 1.0, STOPPED["CANT_TELL"]), ("none", lambda u: 2.0 + u[0], STOPPED["NO_ONSET"]))
+    return all(said in (t := text(level)) and interpret(t) != CANNOT and want_s in interpret(t) for said, level, want_s in want)
+
+
 bad = 0
-for name, check in (("I1", i1), ("I2", i2), ("I3", i3), ("I4", i4), ("I5", i5), ("P-replay", p_replay), ("P-replay-short", p_replay_short), ("P-replay-noheader", p_replay_noheader), ("P-replay-notlog", p_replay_notlog), ("I-plural", i_plural)):
+for name, check in (("I1", i1), ("I2", i2), ("I3", i3), ("I4", i4), ("I5", i5), ("P-replay", p_replay), ("P-replay-short", p_replay_short), ("P-replay-noheader", p_replay_noheader), ("P-replay-notlog", p_replay_notlog), ("I-plural", i_plural), ("I-cant-tell", i_cant_tell)):
     try:
         ok = check()
     except Exception as e:

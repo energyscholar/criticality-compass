@@ -9,7 +9,7 @@ Shape  : paragraphs separated by one blank line: the header's (the mode, what th
          phase entry (P record), in order; and the end's (the O record and its terminal sentence, or "in progress").
 Numbers: every number printed is a field of one named record (the H hello, P, S, O) or a count of records within the paragraph's phase
          entry: "N reads" counts R records, "N decisions" S records, "N stay" (any call) the S records with that call (test I5).
-Terms  : each terminal has exactly one sentence, and the NO_ONSET that a refused reading in a scan gives has its own (test T3).
+Terms  : each terminal has exactly one sentence, and the CANT_TELL that a refused reading or an unconfirming offset scan gives has its own (test T3).
 Implements the README section "The interpreter". Mining source: none (new).
 """
 import json
@@ -23,11 +23,14 @@ NOTE = {"quiet": "This run was logged in quiet mode: only its start and end were
         "trace": "This run was logged in trace mode: its phases, reads, decisions, wire lines and kernel values were recorded.",
         "none": "This log has no header: the run ended before its session opened."}
 SCAN = {"bracket": "bracketed a peak in the reading", "wide": "found a peak wider than one bracket",
-        "none": "found no peak in the reading", "refused": "met a reading that could not be evaluated, so no peak was sought",
+        "none": "resolved every edge and found no rise followed by a fall",
+        "unresolved": "left some edges unresolved and resolved no peak among the rest", "refused": "met a reading that could not be evaluated, so no peak was sought",
         None: "is still reading"}
 STOPPED = {"HORIZON": "It stopped because the plant's budget ran out.",
-           "NO_ONSET": "It stopped because the scan found no peak to hold.",
-           ("NO_ONSET", "refused"): "It stopped because a reading in the scan could not be evaluated, so no onset could be sought.",
+           "NO_ONSET": "It stopped because every edge of the scan was resolved and no rise was followed by a fall: no peak between the first and last probe at this spacing. The reading was still rising toward an end of the line, so a peak at or beyond that end is not excluded.",
+           "CANT_TELL": "It stopped because it could not tell: some edges of the scan were unresolved and no peak was resolved among the rest.",
+           ("CANT_TELL", "refused"): "It stopped because it could not tell: a reading in the scan could not be evaluated, so no onset could be sought.",
+           ("CANT_TELL", "none"): "It stopped because it could not tell: the offset scan resolved every edge and did not confirm the peak the first scan found.",
            "LOST": "It stopped because the peak was lost: too many decisions in a row moved the hold or found no signal.",
            "BOX_EDGE": "It stopped because the next hold triple would have left the line.",
            "LINE_END": "It stopped because the follow reached the end of its axis.",

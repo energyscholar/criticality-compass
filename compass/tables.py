@@ -16,10 +16,10 @@ CLASSES = (("SIG-", -1), ("UNRES", 0), ("SIG+", 1))     # the class of an interv
 CLASS_OF = {sign: name for name, sign in CLASSES}
 CALLS = ("stay", "raise", "lower", "no-signal", "flat")
 UNREACHABLE = "UNREACHABLE"
-TERMINALS = ("HORIZON", "NO_ONSET", "LOST", "BOX_EDGE", "LINE_END", "WIRE_MALFORMED", "PLANT_ABSENT", "REFUSED_SETTINGS", "INTERNAL")
+TERMINALS = ("HORIZON", "NO_ONSET", "CANT_TELL", "LOST", "BOX_EDGE", "LINE_END", "WIRE_MALFORMED", "PLANT_ABSENT", "REFUSED_SETTINGS", "INTERNAL")
 # Outcome codes, the CLI's exit status: 0 = the instrument ran and the terminal is its result; 2 = the wire failed;
 # 3 = the settings were refused; 4 = an internal fault (a table cell that real readings cannot reach).
-OUTCOME = (("HORIZON", 0), ("NO_ONSET", 0), ("LOST", 0), ("BOX_EDGE", 0), ("LINE_END", 0),
+OUTCOME = (("HORIZON", 0), ("NO_ONSET", 0), ("CANT_TELL", 0), ("LOST", 0), ("BOX_EDGE", 0), ("LINE_END", 0),
            ("WIRE_MALFORMED", 2), ("PLANT_ABSENT", 2), ("REFUSED_SETTINGS", 3), ("INTERNAL", 4))
 
 
@@ -72,8 +72,8 @@ CALL_MAP = table(CALL, CALL_KEYS)
 
 # The phase table. States: ("FIND",) the 17-point scan, ("OFFSET",) the one offset scan, and ("HOLD", i, j): i is the streak
 # (consecutive no-signal steps, and flat steps when flat_advances_streak), j the count of consecutive stays (AXIS only).
-# Scan events: bracket (a span of exactly two scan steps), wide (a wider span: run the offset scan), none, refused (a reading in
-# the scan was refused at the door). The offset scan is the last scan: its `wide` span, like a bracket, enters HOLD at its midpoint.
+# Scan events: bracket (a span of exactly two scan steps), wide (a wider span: run the offset scan), none (every edge resolved, no pair),
+# unresolved (some edge UNRES, no pair), refused (a reading in the scan was refused at the door). The offset scan is the last scan: its `wide` span, like a bracket, enters HOLD at its midpoint.
 # HOLD events are the calls and UNREACHABLE. Effects: keep, move+ / move- (by `move` ticks), follow (one follow step on the
 # second dial, HOLD resumes at the same centre), scan-offset, enter-hold, end (the next state is then a terminal).
 #   stay       resets the streak; counts one stay; the S-th consecutive stay is a follow (AXIS) and resets the count.
@@ -84,7 +84,7 @@ CALL_MAP = table(CALL, CALL_KEYS)
 #              no evidence either way, so it must not clear a run of no-signal steps; it is not a stay, so it breaks the stay run.
 #   UNREACHABLE ends in INTERNAL.
 AXES = ("NONE", "AXIS")
-SCAN_EVENTS = ("bracket", "wide", "none", "refused")
+SCAN_EVENTS = ("bracket", "wide", "none", "unresolved", "refused")
 EVENTS = {"FIND": SCAN_EVENTS, "OFFSET": SCAN_EVENTS, "HOLD": CALLS + (UNREACHABLE,)}
 EFFECTS = ("keep", "move+", "move-", "follow", "scan-offset", "enter-hold", "end")
 
@@ -107,7 +107,8 @@ def phase_rows(L, S, flat_advances, axis):
     js = range({"NONE": 1, "AXIS": S}[axis])
     streak = ("no-signal", "flat") if flat_advances else ("no-signal",)
     rows = [((scan, "bracket"), ("enter-hold", hold(0, 0))) for scan in (("FIND",), ("OFFSET",))]
-    rows += [((scan, ev), ("end", "NO_ONSET")) for scan in (("FIND",), ("OFFSET",)) for ev in ("none", "refused")]
+    rows += [((("FIND",), "none"), ("end", "NO_ONSET")), ((("OFFSET",), "none"), ("end", "CANT_TELL"))]
+    rows += [((scan, ev), ("end", "CANT_TELL")) for scan in (("FIND",), ("OFFSET",)) for ev in ("unresolved", "refused")]
     rows += [((("FIND",), "wide"), ("scan-offset", ("OFFSET",))), ((("OFFSET",), "wide"), ("enter-hold", hold(0, 0)))]
     held = list(product(range(L), js))
     rows += [((hold(i, j), "raise"), ("move+", hold(0, 0))) for i, j in held]

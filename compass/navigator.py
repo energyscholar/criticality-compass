@@ -66,10 +66,10 @@ def _pairs(cells, phase):
 
 
 def _found(state, cells):
-    """(event, bracket) of a scan that was evaluated: none, or the selected candidate's span, a bracket when it is exactly 2d wide."""
+    """(event, bracket) of a scan that was evaluated: unresolved or none (no pair; unresolved when an edge is UNRES), or the selected candidate's span, a bracket when it is exactly 2d wide."""
     t, a, pairs = ticks(state), cells.a, _pairs(cells, state.key[0])
     if not pairs:
-        return "none", None
+        return {True: "unresolved", False: "none"}["UNRES" in cells.code], None
     i, k = max(pairs, key=lambda c: min(abs(a[c[0]]), abs(a[c[1]])))
     return {True: "bracket", False: "wide"}[t[k + 1] - t[i] == 2 * state.rules.d], (t[i], t[k + 1])
 

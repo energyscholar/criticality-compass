@@ -3,8 +3,8 @@
 T1: the CALL table that tables.py generates from its closed form equals the 27-row literal below, written by hand from the
 README's call table, plus the one NOT_EVALUATED row (a reading refused at the kernel door gives no signal).
 T2: the generated phase table is total and unique over phase x event, for both axis kinds and both values of flat_advances_streak.
-T3: every terminal, and the refused-scan NO_ONSET, has its own interpret sentence: a log of one header and one O line per
-terminal (the refused scan adds its S line) renders to a distinct text, none of them the cannot-read sentence.
+T3: every terminal, and the refused-scan and unconfirmed-offset CANT_TELL, has its own interpret sentence: a log of one header and one O line per
+terminal (the keyed ends add their S line) renders to a distinct final paragraph, none of them the cannot-read sentence.
 T4: validate() rejects a row list with a repeated key and one with a missing key.
 """
 import itertools, json, pathlib, sys
@@ -53,9 +53,10 @@ def t4():
 def t3():
     head = json.dumps(["H", {"log": "compass-log/1", "mode": "steps", "hello": {"dials": 1, "actuators": 1, "sensors": 1, "budget": 99}}]) + "\n"
     scan = '["P","FIND",0]\n["S",0,"FIND","NOT_EVALUATED","refused",null,0]\n'
-    ends = [(t, "") for t in tables.TERMINALS] + [("NO_ONSET", scan)]
+    flat = '["P","OFFSET",0]\n["S",0,"OFFSET",[],"none",null,0]\n'
+    ends = [(t, "") for t in tables.TERMINALS] + [("CANT_TELL", scan), ("CANT_TELL", flat)]
     outs = [interpret(head + body + json.dumps(["O", t, 1, 2, 3, None, None, None]) + "\n") for t, body in ends]
-    return CANNOT not in outs and len(set(outs)) == len(outs)
+    return CANNOT not in outs and len({o.split("\n\n")[-1] for o in outs}) == len(outs)
 
 
 bad = 0

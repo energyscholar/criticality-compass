@@ -481,3 +481,38 @@ file = "compass/interpret.py"
 old = '{1: ""}.get(k, "s")'
 new = '"s"'
 tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "unresolved-is-no-onset"     # N18: a scan with UNRES edges and no pair is reported as "no peak inside the line"
+file = "compass/tables.py"
+old = "rows += [((scan, ev), (\"end\", \"CANT_TELL\")) for scan"
+new = "rows += [((scan, ev), (\"end\", {\"unresolved\": \"NO_ONSET\", \"refused\": \"CANT_TELL\"}[ev])) for scan"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "none-is-cant-tell"          # N17: a fully resolved FIND scan with no pair is reported as can't tell
+file = "compass/tables.py"
+old = "(((\"FIND\",), \"none\"), (\"end\", \"NO_ONSET\"))"
+new = "(((\"FIND\",), \"none\"), (\"end\", \"CANT_TELL\"))"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "offset-none-is-no-onset"    # N17 (OFFSET twin): an offset scan that does not confirm the first scan is reported as "no peak inside the line"
+file = "compass/tables.py"
+old = "(((\"OFFSET\",), \"none\"), (\"end\", \"CANT_TELL\"))"
+new = "(((\"OFFSET\",), \"none\"), (\"end\", \"NO_ONSET\"))"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "refused-is-no-onset"        # N19: a reading refused at the door is dispatched as a resolved scan with no pair
+file = "compass/navigator.py"
+old = "str: lambda state, cells: (\"refused\", None)"
+new = "str: lambda state, cells: (\"none\", None)"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "scan-unresolved-key-deleted"     # I-cant-tell: the interpreter has no phrase for an unresolved scan, so the log renders as CANNOT
+file = "compass/interpret.py"
+old = "\"unresolved\": \"left some edges unresolved and resolved no peak among the rest\", "
+new = ""
+tests = ["tests/test_interpret.py"]
