@@ -179,8 +179,16 @@ def n12():
             and type(hold_ticks(g_div=8)) is tables.Refused and "g_div" not in d["hold"])
 
 
+def n13():
+    # every v3 shakedown file is accepted, declares a confidence and g_div = 16, and is ready on a plant of the right size
+    files = sorted((ROOT / "settings/shakedown/v3").glob("*.toml"))
+    got = [settings.parse((f).read_bytes()) for f in files]
+    return (len(files) == 10 and all(type(s) is settings.Settings and s.g_div == 16 and s.m.z == 4.303 for s in got)
+            and all(type(settings.ready(s, ch.Hello(len(s.a), 1, 1, 200000))) is not tables.Refused for s in got))
+
+
 bad = 0
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12)):
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13)):
     try:
         ok = check()
     except Exception as e:
