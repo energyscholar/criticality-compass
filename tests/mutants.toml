@@ -93,8 +93,8 @@ tests = ["tests/test_log.py"]
 [[mutant]]
 name = "nan-as-NaN"             # L2: a non-finite reading is written as itself
 file = "compass/log.py"
-old = "else v if math.isfinite(v) else"
-new = "else v if True else"
+old = "lambda: v if math.isfinite(v) else"
+new = "lambda: v if True else"
 tests = ["tests/test_log.py"]
 
 [[mutant]]
@@ -401,8 +401,8 @@ tests = ["tests/test_tables.py"]
 [[mutant]]
 name = "replay-raises-on-short"      # P-replay-short: the old next(vs) path, which raises when the readings run out
 file = "compass/replay.py"
-old = "        got, at = vs[at:at + need], at + need\n        if len(got) < need:\n            return Mismatch(k, \"readings\")\n"
-new = "        got, at = [next(it) for it in [iter(vs[at:])] for _ in range(need)], at + need\n"
+old = "        if len(got) < k:\n            return None, at\n"
+new = ""
 tests = ["tests/test_interpret.py"]
 
 [[mutant]]
@@ -436,7 +436,7 @@ tests = ["tests/test_interpret.py"]
 [[mutant]]
 name = "door-no-reading-check"      # P-replay-notlog: the door accepts any R reading
 file = "compass/replay.py"
-old = "v in (\"z\", \"x\") or type(v) in (int, float)"
+old = "v in (\"z\", \"x\", \"t\") or type(v) in (int, float)"
 new = "True"
 tests = ["tests/test_interpret.py"]
 
@@ -516,3 +516,101 @@ file = "compass/interpret.py"
 old = "\"unresolved\": \"left some edges unresolved and resolved no peak among the rest\", "
 new = ""
 tests = ["tests/test_interpret.py"]
+
+[[mutant]]
+name = "tip-strict"          # RD7: a run of exactly `rows` rows no longer tips
+file = "compass/readers.py"
+old = "edges[::2], initial=0) >= rows)"
+new = "edges[::2], initial=0) > rows)"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "tip-sum-runs"          # RD7: two short runs add up to a tip
+file = "compass/readers.py"
+old = "np.max(edges[1::2] - edges[::2], initial=0)"
+new = "np.sum(edges[1::2] - edges[::2], initial=0)"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "tip-any-sensor"          # RD7: one sensor alone tips the read
+file = "compass/readers.py"
+old = "_sensors(y).mean(axis=1) > level"
+new = "_sensors(y).max(axis=1) > level"
+tests = ["tests/test_readers.py"]
+
+[[mutant]]
+name = "escalate-undeclarable"          # S6: a declared escalation group is refused
+file = "compass/steering.py"
+old = "return {True: ESCALATE, False: {}}"
+new = "return {True: {}, False: {}}"
+tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "escalate-rows-ignored"          # S6: the declared rows is dropped
+file = "compass/steering.py"
+old = "flat.get(\"escalate.rows\", 1)))"
+new = "1))"
+tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "hold-escalation-lost"          # T2, N20: an escalation in HOLD ends the run
+file = "compass/tables.py"
+old = "(\"rescan\", (\"FIND\",))) for i, j in held]"
+new = "(\"end\", \"LOST\")) for i, j in held]"
+tests = ["tests/test_tables.py", "tests/test_navigator.py"]
+
+[[mutant]]
+name = "below-no-step"          # N20, N21: HOLD measured from the tipped tick, not the last quiet one
+file = "compass/navigator.py"
+old = "c = top - r.d - r.margin"
+new = "c = top - r.margin"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "scan-reads-on"          # N20: the scan reads on past the tipped probe
+file = "compass/navigator.py"
+old = "        if probes[-1] is TIPPED:\n            break"
+new = "        if probes[-1] is TIPPED:\n            pass"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "hold-tip-no-signal"          # N20, N21: a tipped HOLD triple reads as no signal
+file = "compass/navigator.py"
+old = "dict: lambda code: \"escalation\"}"
+new = "dict: lambda code: \"no-signal\"}"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "rescan-stays"          # N20, N21: an escalation in HOLD does not re-find
+file = "compass/navigator.py"
+old = "\"rescan\": lambda state, nxt, effect, said: (dataclasses.replace(state, key=nxt,"
+new = "\"rescan\": lambda state, nxt, effect, said: (dataclasses.replace(state, key=state.key,"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "replay-tip-short"          # N20: replay drops the tipped reading
+file = "compass/replay.py"
+old = "[i + 1 for i, v in enumerate(got)"
+new = "[i for i, v in enumerate(got)"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "log-tip-as-x"          # N20: a tipped read is logged as a non-finite reading
+file = "compass/log.py"
+old = "str: lambda: v}"
+new = "str: lambda: \"x\"}"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "margin-default"          # N21: the default margin is not one scan step
+file = "compass/settings.py"
+old = "\"hold.margin\": 64, \"budget"
+new = "\"hold.margin\": 32, \"budget"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "interpret-tip-silent"          # N20: the interpreter does not say the plant tipped
+file = "compass/interpret.py"
+old = "stopped at a probe where the plant tipped"
+new = "stopped at a probe"
+tests = ["tests/test_navigator.py"]

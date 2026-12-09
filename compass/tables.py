@@ -73,9 +73,11 @@ CALL_MAP = table(CALL, CALL_KEYS)
 # The phase table. States: ("FIND",) the 17-point scan, ("OFFSET",) the one offset scan, and ("HOLD", i, j): i is the streak
 # (consecutive no-signal steps, and flat steps when flat_advances_streak), j the count of consecutive stays (AXIS only).
 # Scan events: bracket (a span of exactly two scan steps), wide (a wider span: run the offset scan), none (every edge resolved, no pair),
-# unresolved (some edge UNRES, no pair), refused (a reading in the scan was refused at the door). The offset scan is the last scan: its `wide` span, like a bracket, enters HOLD at its midpoint.
-# HOLD events are the calls and UNREACHABLE. Effects: keep, move+ / move- (by `move` ticks), follow (one follow step on the
-# second dial, HOLD resumes at the same centre), scan-offset, enter-hold, end (the next state is then a terminal).
+# unresolved (some edge UNRES, no pair), refused (a reading in the scan was refused at the door), escalation (a measure read of a
+# probe tipped: the plant went critical; the scan stops at that probe, and the onset lies between the scan tick below it and it). The offset scan is the last scan: its `wide` span, like a bracket, enters HOLD at its midpoint.
+# HOLD events are the calls, UNREACHABLE and escalation. Effects: keep, move+ / move- (by `move` ticks), follow (one follow step on the
+# second dial, HOLD resumes at the same centre), scan-offset, enter-hold, enter-below (HOLD `margin` ticks below the last quiet
+# scan tick), rescan (an escalation in HOLD is counted and answered by a new FIND from tick 0, at the same follow index), end.
 #   stay       resets the streak; counts one stay; the S-th consecutive stay is a follow (AXIS) and resets the count.
 #   raise/lower resets the streak and the stay count.
 #   no-signal  advances the streak and resets the stay count; the L-th consecutive streak step is LOST.
@@ -84,9 +86,9 @@ CALL_MAP = table(CALL, CALL_KEYS)
 #              no evidence either way, so it must not clear a run of no-signal steps; it is not a stay, so it breaks the stay run.
 #   UNREACHABLE ends in INTERNAL.
 AXES = ("NONE", "AXIS")
-SCAN_EVENTS = ("bracket", "wide", "none", "unresolved", "refused")
-EVENTS = {"FIND": SCAN_EVENTS, "OFFSET": SCAN_EVENTS, "HOLD": CALLS + (UNREACHABLE,)}
-EFFECTS = ("keep", "move+", "move-", "follow", "scan-offset", "enter-hold", "end")
+SCAN_EVENTS = ("bracket", "wide", "none", "unresolved", "refused", "escalation")
+EVENTS = {"FIND": SCAN_EVENTS, "OFFSET": SCAN_EVENTS, "HOLD": CALLS + (UNREACHABLE, "escalation")}
+EFFECTS = ("keep", "move+", "move-", "follow", "scan-offset", "enter-hold", "enter-below", "rescan", "end")
 
 
 def hold(i, j):
@@ -110,7 +112,9 @@ def phase_rows(L, S, flat_advances, axis):
     rows += [((("FIND",), "none"), ("end", "NO_ONSET")), ((("OFFSET",), "none"), ("end", "CANT_TELL"))]
     rows += [((scan, ev), ("end", "CANT_TELL")) for scan in (("FIND",), ("OFFSET",)) for ev in ("unresolved", "refused")]
     rows += [((("FIND",), "wide"), ("scan-offset", ("OFFSET",))), ((("OFFSET",), "wide"), ("enter-hold", hold(0, 0)))]
+    rows += [((scan, "escalation"), ("enter-below", hold(0, 0))) for scan in (("FIND",), ("OFFSET",))]
     held = list(product(range(L), js))
+    rows += [((hold(i, j), "escalation"), ("rescan", ("FIND",))) for i, j in held]
     rows += [((hold(i, j), "raise"), ("move+", hold(0, 0))) for i, j in held]
     rows += [((hold(i, j), "lower"), ("move-", hold(0, 0))) for i, j in held]
     rows += [((hold(i, j), UNREACHABLE), ("end", "INTERNAL")) for i, j in held]

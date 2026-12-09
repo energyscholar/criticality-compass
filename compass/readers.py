@@ -95,6 +95,18 @@ def response(y, n_kicks):
     return float(np.mean(-rate))
 
 
+# tipped: the escalation reading. The plant has tipped (gone critical: a sustained run, not a slowing) when the window holds `rows`
+# consecutive rows whose mean across sensors is above `level`. Undeclared, level is +inf and no window tips.
+# [M] escalate = { level, rows }
+#   keeps    : declared per settings file (keeps.escalate)
+#   discards : declared per settings file (discards.escalate)
+def tipped(y, tip):
+    level, rows = tip
+    above = np.concatenate([[0], (_sensors(y).mean(axis=1) > level).astype(int), [0]])
+    edges = np.flatnonzero(np.diff(above))
+    return bool(np.max(edges[1::2] - edges[::2], initial=0) >= rows)
+
+
 def _undriven(w, n_kicks, amp, k):
     return []
 

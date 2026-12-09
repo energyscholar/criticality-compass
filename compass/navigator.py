@@ -32,6 +32,7 @@ class Rules:
     move: int
     J: int
     table: dict
+    margin: int = 64
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ class State:
 def start(s):
     """The FIND state for these settings."""
     table = tables.phase_table(s.L, s.S, s.flat_advances, s.axis)
-    return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table), ("FIND",))
+    return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table, s.margin), ("FIND",))
 
 
 def ticks(state):
@@ -74,15 +75,26 @@ def _found(state, cells):
     return {True: "bracket", False: "wide"}[t[k + 1] - t[i] == 2 * state.rules.d], (t[i], t[k + 1])
 
 
-SCAN = {tuple: _found, str: lambda state, cells: ("refused", None)}      # a str code is NOT_EVALUATED: a reading refused at the door
+# a str code is NOT_EVALUATED (a reading refused at the door); a dict code is {"tipped": i}: probe i's measure read tipped
+SCAN = {tuple: _found, str: lambda state, cells: ("refused", None), dict: lambda state, cells: ("escalation", None)}
+
+
+def _below(state, nxt, cells):
+    """HOLD `margin` ticks below the last quiet scan tick (one scan step below the tipped probe); the onset lies in (quiet, tipped]."""
+    r = state.rules
+    top = ticks(state)[cells.code["tipped"]]
+    c = top - r.d - r.margin
+    return {True: (dataclasses.replace(state, key=nxt, c=c, lo=top - r.d, hi=top, said="escalation"), "go"),
+            False: (dataclasses.replace(state, said="escalation"), "BOX_EDGE")}[0 <= c - r.g and c + r.g <= r.T]
 
 
 def _scan(state, cells):
     event, span = SCAN[type(cells.code)](state, cells)
     effect, nxt = state.rules.table[(state.key, event)]
-    held = {"enter-hold": lambda: dataclasses.replace(state, key=nxt, c=sum(span) // 2, lo=span[0], hi=span[1], said=event),
-            "scan-offset": lambda: dataclasses.replace(state, key=nxt, said=event), "end": lambda: dataclasses.replace(state, said=event)}
-    return held[effect](), {"end": nxt}.get(effect, "go")
+    held = {"enter-hold": lambda: (dataclasses.replace(state, key=nxt, c=sum(span) // 2, lo=span[0], hi=span[1], said=event), "go"),
+            "scan-offset": lambda: (dataclasses.replace(state, key=nxt, said=event), "go"), "end": lambda: (dataclasses.replace(state, said=event), nxt),
+            "enter-below": lambda: _below(state, nxt, cells)}
+    return held[effect]()
 
 
 def _moved(state, nxt, effect, said):
@@ -100,11 +112,13 @@ def _followed(state, nxt, effect, said):
 
 
 EFFECT = {"keep": _moved, "move+": _moved, "move-": _moved, "follow": _followed,
+          "rescan": lambda state, nxt, effect, said: (dataclasses.replace(state, key=nxt, said=said), "go"),
           "end": lambda state, nxt, effect, said: (dataclasses.replace(state, said=said), nxt)}
+HOLD_EVENT = {tuple: tables.CALL_MAP.__getitem__, str: tables.CALL_MAP.__getitem__, dict: lambda code: "escalation"}
 
 
 def _hold(state, cells):
-    call = tables.CALL_MAP[cells.code]
+    call = HOLD_EVENT[type(cells.code)](cells.code)
     effect, nxt = state.rules.table[(state.key, call)]
     return EFFECT[effect](state, nxt, effect, call)
 
@@ -172,8 +186,12 @@ def _read(run, window, drive):
     return got, readers.yhash(run.channel.exchanges[-1][1])
 
 
+TIPPED = "t"      # a probe whose measure read tipped (readers.tipped): it ends the probe, and the R record carries "t" as its reading
+
+
 def _probe(run, tick):
-    """set the point, then n_rep times a settle read (logged, never steering) and a measure read; the probe of the measure reads."""
+    """set the point, then n_rep times a settle read (logged, never steering) and a measure read; the probe of the measure reads,
+    or TIPPED at the first measure read that tipped (the remaining reads of the probe are not taken)."""
     s, j = run.s, run.state.j
     _ask(run, run.channel.set(ch.BoxPoint(tick, s.T, s.a, s.b, j, s.J, s.f)))
     drive = run.reader.drive(s.w, s.n_kicks, s.amp, run.k)
@@ -182,12 +200,31 @@ def _probe(run, tick):
         settle, h = _read(run, s.w_settle, ())
         run.log.R(run.spent, tick, rep, None, h)
         measure, h = _read(run, s.w, drive)
-        vs.append(readers.reading(s.m.reader, measure.y, s.n_kicks))
+        tip = readers.tipped(measure.y, s.m.tip)
+        vs.append({True: TIPPED, False: readers.reading(s.m.reader, measure.y, s.n_kicks)}[tip])
         run.log.R(run.spent, tick, rep, vs[-1], h)
+        if tip:
+            return TIPPED
     return readers.probe(vs)
 
 
 CELLS = {"FIND": steering.path, "OFFSET": steering.path, "HOLD": steering.triple}
+
+
+def cells_of(phase, m, probes):
+    """The cells of a decision's probes; a decision whose last probe TIPPED has the code {"tipped": its index} and no kernel values."""
+    return {True: lambda: steering.Cells({"tipped": len(probes) - 1}, (), (), steering.R),
+            False: lambda: CELLS[phase](m, probes)}[probes[-1] is TIPPED]()
+
+
+def _until_tipped(run, ts):
+    """The probes at ticks ts, in order, up to and including the first that TIPPED: the scan or triple stops there."""
+    probes = []
+    for t in ts:
+        probes.append(_probe(run, t))
+        if probes[-1] is TIPPED:
+            break
+    return probes
 
 
 def _loop(run):
@@ -200,7 +237,7 @@ def _loop(run):
         if st.key[0] != phase:
             phase = st.key[0]
             run.log.P(phase, run.steps)
-        cells = CELLS[phase](run.s.m, [_probe(run, t) for t in ticks(st)])
+        cells = cells_of(phase, run.s.m, _until_tipped(run, ticks(st)))
         run.state, action = decide(st, cells)
         run.log.S(run.steps, phase, cells.code, run.state.said, st.c, st.j)
         run.log.K(run.steps, cells.a, cells.b)

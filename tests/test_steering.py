@@ -112,8 +112,18 @@ def s5():
             and all(isinstance(r, tables.Refused) and r.terminal == "REFUSED_SETTINGS" for r in got))
 
 
+def s6():
+    # the escalation group is optional and all-or-none: absent, tip is (+inf, 1); declared, tip is (level, rows); a partial group,
+    # a level of 0 or a rows of 0 is refused
+    full = lambda **e: m_table(escalate={"level": 0.02, "rows": 100, **e}, keeps={**dict.fromkeys(ITEMS, "k"), "escalate": "k"},
+                               discards={**dict.fromkeys(ITEMS, "d"), "escalate": "d"})
+    refused = [m_table(escalate={"level": 0.02, "rows": 100}), full(level=0), full(rows=0), full(rows=2.0)]
+    return (steering.parse_m(m_table()).tip == (math.inf, 1) and steering.parse_m(full()).tip == (0.02, 100)
+            and all(isinstance(steering.parse_m(t), tables.Refused) for t in refused))
+
+
 bad = 0
-for name, check in (("S-seal", s_seal), ("S-plant", s_plant), ("S1", s1), ("S2", s2), ("S3", s3), ("S4", s4), ("S5", s5)):
+for name, check in (("S-seal", s_seal), ("S-plant", s_plant), ("S1", s1), ("S2", s2), ("S3", s3), ("S4", s4), ("S5", s5), ("S6", s6)):
     try:
         ok = check()
     except Exception as e:

@@ -70,8 +70,17 @@ def rd6():
     return steering.triple(m_response(), probes).code[:2] == ("SIG+", "SIG-")
 
 
+def rd7():
+    # tipped: a run of `rows` consecutive rows above level (mean across sensors) tips; rows - 1 does not, nor two runs of rows - 1;
+    # the undeclared level (+inf) never tips; the mean across two sensors decides, not either sensor alone
+    up = lambda runs, w=40: [[1.0] if any(a <= t < b for a, b in runs) else [0.0] for t in range(w)]
+    tip = (0.5, 5)
+    return (readers.tipped(up([(3, 8)]), tip) and not readers.tipped(up([(3, 7)]), tip) and not readers.tipped(up([(0, 4), (10, 14)]), tip)
+            and not readers.tipped(up([(0, 40)]), (math.inf, 1)) and readers.tipped([[1.0, 0.2]] * 5, tip) and not readers.tipped([[1.0, -0.2]] * 5, tip))
+
+
 bad = 0
-for name, check in (("RD1", rd1), ("RD2", rd2), ("RD3", rd3), ("RD4", rd4), ("RD5", rd5), ("RD6", rd6)):
+for name, check in (("RD1", rd1), ("RD2", rd2), ("RD3", rd3), ("RD4", rd4), ("RD5", rd5), ("RD6", rd6), ("RD7", rd7)):
     try:
         ok = check()
     except Exception as e:

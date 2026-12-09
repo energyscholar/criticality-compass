@@ -8,7 +8,7 @@ import dataclasses, hashlib, io, json, pathlib, random, sys, tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from compass import log, navigator, readers, settings, steering, tables
+from compass import interpret, log, navigator, readers, replay, settings, steering, tables
 from compass.wire import channel as ch, schema
 
 U, P, N = "UNRES", "SIG+", "SIG-"
@@ -226,8 +226,56 @@ def n19():
                for k in (("FIND",), ("OFFSET",)))
 
 
+def tipping(margin=None):
+    """The fixture with the escalation group declared (level 0.5, rows 5) and, when given, hold.margin."""
+    d = tomllib.loads((ROOT / "tests/navigator.toml").read_text())
+    d["M"].update(escalate={"level": 0.5, "rows": 5}, keeps={**d["M"]["keeps"], "escalate": "k"}, discards={**d["M"]["discards"], "escalate": "d"})
+    d["hold"].update({} if margin is None else {"margin": margin})
+    return settings.build(d)
+
+
+class TipPlant(Plant):
+    """Plant, except a measure read (w = 10) at u >= 0.5, or at u >= 0.3 during reads 80..95 (the first HOLD triple's top probe), is a sustained run of 1.0: it tips."""
+
+    def window(self, w):
+        tip = w == 10 and (self.u[0] >= 0.5 or (self.u[0] >= 0.3 and 80 <= self.reads + 1 <= 95))
+        return {True: lambda: (setattr(self, "reads", self.reads + 1), setattr(self, "spent", self.spent + w), schema.y([[1.0]] * w, self.spent))[2],
+                False: lambda: Plant.window(self, w)}[tip]()
+
+
+def n20():
+    # a run: FIND stops at the first tipped probe (tick 768: 12 probes of 6 reads, then a settle read and the tipped measure read),
+    # HOLD starts margin ticks below the last quiet tick 704; an escalation in HOLD is answered by a new FIND, then HOLD again;
+    # replay of the log is Same()
+    s, out = tipping(), io.StringIO()
+    c = ch.Channel(*[TipPlant(peak, end=(300, schema.REFUSED))] * 2)
+    em = log.open("trace", out)
+    term = navigator.run(s, c, dataclasses.replace(em, H=lambda h: em.H({**h, "settings": s.block})))
+    recs = [json.loads(x) for x in out.getvalue().splitlines()]
+    sr = [r for r in recs if r[0] == "S"]
+    first = recs.index(sr[0])
+    reads = [r for r in recs[:first] if r[0] == "R"]
+    esc = [(r[2], r[4]) for r in sr if r[4] == "escalation"]
+    return (term == "HORIZON" and len(reads) == 74 and reads[-1][4] == "t" and reads[-1][2] == 768 and sr[1][5] == 640
+            and esc == [("FIND", "escalation"), ("HOLD", "escalation"), ("FIND", "escalation")] and replay.replay(out.getvalue()) == replay.Same()
+            and "where the plant tipped" in interpret.interpret(out.getvalue()) and "1 escalation" in interpret.interpret(out.getvalue()))
+
+
+def n21():
+    # pure decide: a scan tipped at probe i holds at tick(i) - d - margin, lo/hi = (tick(i) - d, tick(i)); tipped at probe 1 the hold
+    # would leave the line: BOX_EDGE; a HOLD that tipped goes back to FIND at the same follow index, said "escalation"
+    s, s0 = tipping(), tipping(0)
+    tip = lambda i: steering.Cells({"tipped": i}, (), (), steering.R)
+    a, went = navigator.decide(navigator.start(s), tip(12))
+    b = navigator.decide(navigator.start(s0), tip(12))[0]
+    edge = navigator.decide(navigator.start(s), tip(1))
+    h, hw = navigator.decide(dataclasses.replace(held(s), j=3), tip(2))
+    return ((a.key, went, a.c, a.lo, a.hi, a.said, b.c) == (tables.hold(0, 0), "go", 640, 704, 768, "escalation", 704)
+            and edge[1] == "BOX_EDGE" and (h.key, hw, h.j, h.said) == (("FIND",), "go", 3, "escalation"))
+
+
 bad = 0
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16), ("N17", n17), ("N18", n18), ("N19", n19)):
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16), ("N17", n17), ("N18", n18), ("N19", n19), ("N20", n20), ("N21", n21)):
     try:
         ok = check()
     except Exception as e:

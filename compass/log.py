@@ -4,7 +4,7 @@ Reads  : nothing. It writes only what it is handed; the header dict (settings bl
 Writes : to one text stream (or, through `open_file`, one append-mode file, in a directory it creates when missing). No other module opens or writes the log (test L6).
 Lines  : each is a JSON array [kind, fields...] in compact separators; floats keep full repr precision; NaN and Infinity are never written.
   H [header dict + "log" and "mode"]      once, after hello       P [phase, step]                          each phase entry
-  R [spent, tick, rep, v, yhash]          each read: v is that measure read's own reading; a settle read writes "z", a non-finite reading "x"
+  R [spent, tick, rep, v, yhash]          each read: v is that measure read's own reading; a settle read writes "z", a non-finite reading "x", a tipped read "t"
   S [step, phase, cellcode, call, centre, follow_index]           each decision
   Q / A [the request / reply line]        each wire exchange, verbatim, as the JSON value of the line (its newline is implied)
   K [step, A[], B[], "NE"]                kernel values per decision; R is not evaluated
@@ -27,8 +27,8 @@ MODES = {"quiet": frozenset("HO"), "steps": frozenset("HPRSO"), "io": frozenset(
 
 
 def _reading(v):
-    """The R slot for v: "z" for a settle read (None), "x" for a non-finite reading, else the float itself."""
-    return "z" if v is None else v if math.isfinite(v) else "x"
+    """The R slot for v: "z" for a settle read (None), "t" for a measure read that tipped, "x" for a non-finite reading, else the float."""
+    return {type(None): lambda: "z", str: lambda: v}.get(type(v), lambda: v if math.isfinite(v) else "x")()
 
 
 def _wire(line):

@@ -40,6 +40,7 @@ class M:
     z: float
     n_rep: int
     texts: tuple
+    tip: tuple = (math.inf, 1)      # (level, rows) of the escalation reading; an undeclared level is +inf, so no window ever tips
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,9 @@ def _conf(v):
     return type(v) is float and v == 0.95      # the one declared confidence, whose table is T95
 
 
+# The escalation reading, optional as a group: escalate.level (finite > 0) and escalate.rows (int >= 1) with keeps.escalate and
+# discards.escalate. Declared, a measure read whose rows (mean across sensors) stay above level for `rows` consecutive rows has tipped.
+ESCALATE = {"escalate.level": _positive, "escalate.rows": lambda v: type(v) is int and v >= 1, "keeps.escalate": _text, "discards.escalate": _text}
 RESOLUTION = {"resolution.z": _positive, "resolution.confidence": _conf}     # [M] declares exactly one of these
 
 
@@ -87,6 +91,11 @@ def _rules(reader, res):
     rules.update({res: RESOLUTION.get(res, _positive), "n_rep": _count})
     rules.update({f"{side}.{item}": _text for side in ("keeps", "discards") for item in TEXTED})
     return rules
+
+
+def _escalate(flat):
+    """The escalation group's rules when any of its keys is declared (then all four are required), else none."""
+    return {True: ESCALATE, False: {}}[bool(ESCALATE.keys() & flat.keys())]
 
 
 def _flat(d, pre=""):
@@ -106,7 +115,7 @@ def parse_m(table):
     res = [p for p in flat if p.startswith("resolution.")]
     if len(res) != 1:
         return Refused("REFUSED_SETTINGS", "[M] must declare exactly one of resolution.z, resolution.confidence")
-    rules = _rules(readers.READERS[names[0]], res[0])
+    rules = {**_rules(readers.READERS[names[0]], res[0]), **_escalate(flat)}
     extra, missing = sorted(set(flat) - set(rules)), sorted(set(rules) - set(flat))
     wrong = sorted(p for p in set(rules) & set(flat) if not rules[p](flat[p]))
     if extra or missing or wrong:
@@ -115,7 +124,7 @@ def parse_m(table):
         return Refused("REFUSED_SETTINGS", f"[M] resolution.confidence needs n_rep - 1 in 1..{len(T95)}")
     z = T95.get(flat["n_rep"] - 1) if res[0] == "resolution.confidence" else float(flat[res[0]])
     texts = tuple(sorted((p, flat[p]) for p in flat if p.split(".")[0] in ("keeps", "discards")))
-    return M(names[0], z, flat["n_rep"], texts)
+    return M(names[0], z, flat["n_rep"], texts, (float(flat.get("escalate.level", math.inf)), flat.get("escalate.rows", 1)))
 
 
 def _class(a, s, z):

@@ -41,6 +41,9 @@ def t2():
         ok &= tables.validate(rows, tables.phase_keys(L, S, axis))
         ok &= all(effect in tables.EFFECTS and nxt in states | set(tables.TERMINALS) for _, (effect, nxt) in rows)
         ok &= axis == "AXIS" or all(effect != "follow" for _, (effect, _) in rows)
+        # an escalation in a scan enters HOLD below it; in HOLD it is answered by a new FIND
+        ok &= all(dict(rows)[(k, "escalation")] == ("enter-below", tables.hold(0, 0)) for k in (("FIND",), ("OFFSET",)))
+        ok &= all(v == ("rescan", ("FIND",)) for (k, e), v in rows if k[0] == "HOLD" and e == "escalation")
     return ok
 
 

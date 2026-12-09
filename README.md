@@ -76,6 +76,7 @@ A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`
 | `hold.S` | int ≥ 1: S consecutive stays make one follow step | none |
 | `hold.flat_advances_streak` | bool: whether a `flat` call advances the streak | `true` |
 | `hold.g_div` | 16 or 32: HOLD reads at the centre ± T // g_div (16 is the FIND edge d) | `32` |
+| `hold.margin` | int ≥ 0: after an escalation in a scan, HOLD starts this many ticks below the last quiet scan tick | `64` |
 | `read.w` | int ≥ 2: the measure-read window, a multiple of `n_kicks + 1` | none |
 | `read.w_settle` | int ≥ 1: the settle-read window | none |
 | `read.n_kicks` | int ≥ 1: kicks per measure read (used by the response reader) | none |
@@ -127,7 +128,7 @@ keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
 discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }
 ```
 
-`settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
+`settings/shakedown/v5/howl.toml` is v2's `dhopf-d1.toml` with the escalation reading declared (`escalate = { level = 0.02, rows = 100 }`), `hold.margin = 64` and `flat_advances_streak = false`. `settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
 
 ## Positions and the line
 
@@ -157,6 +158,7 @@ The navigator (`compass/navigator.py`) is a pure step `decide(state, cells)` ove
 
 - **FIND** reads 17 probes and forms one path over them; each edge's A is the later probe's reading minus the earlier one's, classed `SIG+`, `UNRES` or `SIG-`. Dropping the `UNRES` edges, each adjacent (`SIG+`, `SIG-`) pair is a candidate peak; the candidate whose smaller |A| of its two flanks is largest is selected (`selection.find = "largest-min-abs-A"`). A span of exactly 2d is the bracket, and HOLD starts at its midpoint. A wider span runs OFFSET. With no candidate the end depends on the scan: every edge resolved (no `UNRES`) ends in `NO_ONSET`; some edge `UNRES` (a peak may be hidden in it) ends in `CANT_TELL`; a refused reading ends in `CANT_TELL`.
 - **OFFSET** reads 16 probes between the FIND ticks and pairs edges as FIND does, dropping UNRES, and its candidate at any width starts HOLD at its midpoint. OFFSET is entered only after FIND resolved a rise and a fall, so an OFFSET scan with no candidate (resolved or not), or with a refused reading, disagrees with the first scan and ends in `CANT_TELL`.
+- **Escalation.** A plant can also go critical by tipping: its sensor runs away and stays there (a sustained run), instead of slowing to a peak. With the escalation reading declared (`[M] escalate`, see Readers), every measure read is checked; the first one that tipped ends its probe (no more reads are taken there) and the decision's probes. In FIND or OFFSET it is the onset: the onset lies between the scan tick one step d below the tipped probe (the last quiet tick) and the tipped probe, which are the reported bracket, and HOLD starts `hold.margin` ticks below the last quiet tick (`BOX_EDGE` when that triple would leave the line). In HOLD the escalation is counted (the S record says `escalation`) and answered by a new FIND from tick 0 at the same follow index, which stops at the next tip, then HOLD again. Undeclared, no read tips, and the peak path is the only one.
 - **HOLD** reads the triple, looks its cell up in the call table and applies the phase table's effect. `raise` and `lower` move the centre by `move` ticks; `stay` keeps it; `no-signal` (and `flat`, when `flat_advances_streak` is true) advances the streak, and the L-th consecutive streak step ends in `LOST`. With `flat_advances_streak` false, `flat` holds the streak without advancing or resetting it. With a follow axis, the S-th consecutive stay is a follow step: the follow index rises by one and HOLD resumes at the same centre.
 
 The phase table is generated from L, S, the flag and the axis kind, and checked to be total and unique over every (state, event) pair (test T2).
@@ -173,7 +175,7 @@ Ten terminals (`TERMINALS` in `compass/tables.py`), each with one sentence in th
 - `NO_ONSET`: a FIND scan resolved every edge and found no rise followed by a fall: no peak between the first and last probe at this spacing. The reading was still rising toward an end of the line, so a peak at or beyond an end is not excluded; it does not mean "not critical".
 - `CANT_TELL`: the instrument could not tell: a scan left some edges unresolved and resolved no peak among the rest, a reading in the scan could not be evaluated, or the offset scan did not confirm the first scan's peak.
 - `LOST`: L consecutive HOLD steps found no signal (or were flat, when flat advances the streak).
-- `BOX_EDGE`: the next HOLD triple would have left 0..T; the centre is unchanged.
+- `BOX_EDGE`: the next HOLD triple would have left 0..T; the centre is unchanged. After an escalation in a scan: the plant tipped so near tick 0 that the hold below it would leave the line.
 - `LINE_END`: a follow step would pass the end of the follow axis.
 - `WIRE_MALFORMED`: the plant sent a reply the wire contract does not allow, or an unrequested bye.
 - `PLANT_ABSENT`: the transport closed without a reply.
@@ -192,7 +194,9 @@ A reader turns one measure read's window (w samples of m sensors) into one slowi
 | `memory` | `reduce.memory = "lag1-autocorrelation"` | the lag-one autocorrelation of each sensor's window | none |
 | `response` | `reduce.response = "negative-recovery-rate"`, `drive = "all-actuators"` | minus the recovery rate of the kick-triggered average | kicks |
 
-The response reader places `n_kicks` kicks at `t_j = (j + 1) w / (n_kicks + 1)`, each driving all k actuators at once at amplitude `amp`. It takes the baseline from the same read's samples before the first kick, averages the response over the kicks, fits the least-squares decay factor phi, and reads `log(phi)`. A window a reader cannot fit (a constant window for memory, phi ≤ 0 for response) gives a non-finite reading. That reading is refused at the kernel door; the reader itself never raises, guards or replaces it.
+The response reader places `n_kicks` kicks at `t_j = (j + 1) w / (n_kicks + 1)`, each driving all k actuators at once at amplitude `amp`. It takes the baseline from the same read's samples before the first kick, averages the response over the kicks, fits the least-squares decay factor phi, and reads `log(phi)`. The escalation reading (`readers.tipped`) is separate from the slowing reading and optional: `[M] escalate = { level, rows }` with `keeps.escalate` and `discards.escalate`, all four or none. A measure read has tipped when `rows` consecutive rows of its window, each the mean across sensors, are above `level`. It is checked on measure reads only (a settle read never steers).
+
+A window a reader cannot fit (a constant window for memory, phi ≤ 0 for response) gives a non-finite reading. That reading is refused at the kernel door; the reader itself never raises, guards or replaces it.
 
 ## The call table
 
@@ -246,6 +250,7 @@ A HOLD cell is the classes of (A_lo, A_hi, B) for the triple's readings (r0, r1,
 
 - fixed words: `relation = "steering-path"`, `direction = "dial-coordinate"`, `provenance = "Steering"`, `origin_ruling = "2026-11-15"`, `across_sensors = "mean-after-reduce"`, `across_reps = "mean"`, `class = "interval-vs-zero"`, `error = "replicate-se"`, `selection.find = "largest-min-abs-A"`;
 - exactly one `reduce.<reader>` with that reader's words (see Readers);
+- optionally, the escalation group `escalate.level` (a finite number > 0), `escalate.rows` (an int ≥ 1), `keeps.escalate` and `discards.escalate`, all four or none;
 - exactly one of `resolution.z`, a finite number > 0, or `resolution.confidence`, the float 0.95, which is resolved once to the Student t quantile for n_rep - 1 degrees of freedom (the table covers 1 to 30, so n_rep ≤ 31); and `n_rep`, an int ≥ 2;
 - `keeps.<item>` and `discards.<item>` for `reduce`, `across_sensors`, `across_reps` and `class`: texts of 1 to 120 characters.
 
@@ -254,7 +259,7 @@ A HOLD cell is the classes of (A_lo, A_hi, B) for the triple's readings (r0, r1,
 The log is JSONL, format `compass-log/1`, one JSON array per line, flushed per line and append-only (`compass/log.py`). Record kinds:
 
 - `H`: the header, once, after the hello: the run id, `code`, `tree`, the transport hash, `settings_sha`, the parsed settings, the hello, the log format and the mode. It holds no host, user or path.
-- `P [phase, step]` on each phase entry; `R [spent, tick, rep, v, yhash]` per read (`"z"` for a settle read, `"x"` for a non-finite reading); `S [step, phase, cellcode, call, centre, follow_index]` per decision.
+- `P [phase, step]` on each phase entry; `R [spent, tick, rep, v, yhash]` per read (`"z"` for a settle read, `"x"` for a non-finite reading, `"t"` for a measure read that tipped); `S [step, phase, cellcode, call, centre, follow_index]` per decision.
 - `Q` / `A`: each wire request and reply, verbatim. `K [step, A[], B[], "NE"]`: the kernel values per decision.
 - `O [terminal, steps, reads, spent, lo_tick, hi_tick, reply_sha256]`: once, last.
 
@@ -269,7 +274,7 @@ Only `io` and `trace` record raw sensor data, inside the A lines. A reply line t
 
 ## Replay
 
-`replay` (`compass/replay.py`) recomputes every decision from the log alone. The settings come from the header's parsed settings, `[M]` included. The measure readings are the R records that are not settle reads, with `"x"` read back as NaN, so the door refuses it again. Each decision takes the readings its state needs, forms the probes and cells with the same code the run used, and steps `decide`. Every produced (step, phase, cellcode, call, centre, follow_index) is compared with the logged S record, field by field.
+`replay` (`compass/replay.py`) recomputes every decision from the log alone. The settings come from the header's parsed settings, `[M]` included. The measure readings are the R records that are not settle reads, with `"x"` read back as NaN, so the door refuses it again; a `"t"` ends its probe and its decision's probes, as in the run. Each decision takes the readings its state needs, forms the probes and cells with the same code the run used, and steps `decide`. Every produced (step, phase, cellcode, call, centre, follow_index) is compared with the logged S record, field by field.
 
 - `Same()`: every decision matches (exit 0).
 - `Mismatch(step, field)`: the first field that differs; a log that runs out of readings is `Mismatch(step, "readings")` (exit 1).
@@ -318,26 +323,26 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/__init__.py` | package marker | 0 | 0 |
 | `compass/_version.py` | the commit, filled in by `git archive` | 1 | 1 |
 | `compass/cli.py` | the command line: run, interpret, replay | 62 | 120 |
-| `compass/interpret.py` | the plain-language rendering of a log | 67 | 200 |
+| `compass/interpret.py` | the plain-language rendering of a log | 69 | 200 |
 | `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
 | `compass/log.py` | the one writer of the run log | 44 | 120 |
-| `compass/navigator.py` | the pure decision step and the one I/O loop | 140 | 350 |
-| `compass/readers.py` | the three readers, the probe and the reply hash | 58 | 200 |
-| `compass/replay.py` | recompute a log's decisions, and the one record door | 54 | 100 |
-| `compass/settings.py` | the settings parse, run-id check and viability check | 97 | 150 |
-| `compass/steering.py` | the one door to the kernel, `M` and the cells | 87 | 120 |
-| `compass/tables.py` | the alphabet and every total table | 63 | 150 |
+| `compass/navigator.py` | the pure decision step and the one I/O loop | 164 | 350 |
+| `compass/readers.py` | the three readers, the escalation reading, the probe and the reply hash | 63 | 200 |
+| `compass/replay.py` | recompute a log's decisions, and the one record door | 62 | 100 |
+| `compass/settings.py` | the settings parse, run-id check and viability check | 98 | 150 |
+| `compass/steering.py` | the one door to the kernel, `M` and the cells | 91 | 120 |
+| `compass/tables.py` | the alphabet and every total table | 65 | 150 |
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **909** | **2000** |
+| **compass total** | | **955** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
 | `tools/loc.py` | the code-line counter | 19 | none |
 | `tools/nullshare.py` | the null check | 32 | 35 |
 
-The tests total 796 code lines, and `tests/mutants.toml` holds 74 mutant rows.
+The tests total 841 code lines, and `tests/mutants.toml` holds 88 mutant rows.
 
 ## Status
 

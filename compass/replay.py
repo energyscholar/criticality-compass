@@ -3,7 +3,7 @@
 Reads  : the text of one log, handed in as a string; it opens nothing. Writes: nothing.
 Method : the Settings come from the H record's parsed settings block, M included, so z and n_rep are the logged run's own. The measure
          readings are the R records whose v is not "z" (a settle read), in order; "x" (a non-finite reading) is read back as NaN, which
-         the kernel door refuses, as it refused the original. Each decision takes n_rep readings per probe for the ticks its state
+         the kernel door refuses, as it refused the original; "t" (a tipped measure read) ends its probe and its decision's probes. Each decision takes n_rep readings per probe for the ticks its state
          reads, forms the probes with `readers.probe` and the cells with the phase's steering form, and folds `navigator.decide`. Every
          produced (step, phase, cellcode, call, centre, follow_index) is checked against the logged S record, field by field, in order.
          Total: each decision counts the readings it needs before taking them; a log that runs short is Mismatch(step, "readings").
@@ -29,7 +29,7 @@ READ_BACK = {"x": math.nan}
 COUNT = {"H": 1, "P": 2, "R": 5, "S": 6, "K": 4, "O": 7, "Q": 1, "A": 1}      # fields after the kind
 EXTRA = {"H": lambda h: isinstance(h, dict) and {"mode", "settings"} <= h.keys() and h["mode"] in tuple(log.MODES)
          and isinstance(h["settings"], dict) and type(settings.build(h["settings"])) is settings.Settings,
-         "R": lambda spent, tick, rep, v, yh: v in ("z", "x") or type(v) in (int, float)}
+         "R": lambda spent, tick, rep, v, yh: v in ("z", "x", "t") or type(v) in (int, float)}
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,19 @@ class NotReplayable:
     mode: str
 
 
+def _probes(vs, at, n_ticks, n):
+    """(the probes of one decision, the next index): n readings per probe, a probe ending early at a tipped reading "t", which also
+    ends the decision's probes, as in the run; (None, at) when the log runs short."""
+    out = []
+    while len(out) < n_ticks and navigator.TIPPED not in out:
+        got = vs[at:at + n]
+        k = ([i + 1 for i, v in enumerate(got) if v == navigator.TIPPED] + [n])[0]
+        if len(got) < k:
+            return None, at
+        at, out = at + k, out + [navigator.TIPPED if got[k - 1] == navigator.TIPPED else readers.probe(got[:k])]
+    return out, at
+
+
 def _fold(recs, head):
     s = settings.build(head["settings"])
     m = s.m
@@ -56,11 +69,10 @@ def _fold(recs, head):
     state, action, at = navigator.start(s), "go", 0
     for k, row in enumerate(logged):
         st = state
-        need = len(navigator.ticks(st)) * m.n_rep
-        got, at = vs[at:at + need], at + need
-        if len(got) < need:
+        probes, at = _probes(vs, at, len(navigator.ticks(st)), m.n_rep)
+        if probes is None:
             return Mismatch(k, "readings")
-        cells = navigator.CELLS[st.key[0]](m, [readers.probe(got[i:i + m.n_rep]) for i in range(0, need, m.n_rep)])
+        cells = navigator.cells_of(st.key[0], m, probes)
         state, action = navigator.decide(st, cells)
         made = json.loads(json.dumps([k, st.key[0], cells.code, state.said, st.c, st.j]))
         diff = [f for f, a, b in zip(FIELDS, made, row) if a != b]
