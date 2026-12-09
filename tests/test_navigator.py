@@ -195,8 +195,17 @@ def n14():
     return (b.key, went, b.lo, b.hi, b.c) == (tables.hold(0, 0), "go", t[5], t[8], (t[5] + t[8]) // 2)
 
 
+def n16():
+    # every v4 shakedown file is accepted, with z = t(0.95, n_rep - 1), and is ready on a plant of the right size
+    files = sorted((ROOT / "settings/shakedown/v4").glob("*.toml"))
+    got = {f.stem: settings.parse(f.read_bytes()) for f in files}
+    big = {"pitchfork", "dhopf-d0", "dhopf-d1", "fhn"}
+    return (len(files) == 10 and all(type(s) is settings.Settings and s.g_div == 16 and s.m.z == (2.365 if k in big else 4.303) for k, s in got.items())
+            and all(type(settings.ready(s, ch.Hello(len(s.a), 1, 1, 10 ** 6 if k in big else 200000))) is not tables.Refused for k, s in got.items()))
+
+
 bad = 0
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14)):
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16)):
     try:
         ok = check()
     except Exception as e:

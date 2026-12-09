@@ -127,7 +127,7 @@ keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
 discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }
 ```
 
-`settings/shakedown/v3/` (and the earlier `v1/` and `v2/`, never edited) holds the shakedown settings files, one per world class; v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
+`settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
 
 ## Positions and the line
 
@@ -139,7 +139,7 @@ u = a + (tick / T) (b - a) + (j / J) f
 
 With no follow axis, J = 1 and f = 0. With a follow axis, J = 16 (`FOLLOW_STEPS`) and f is +2 on the follow dial and 0 elsewhere, so each follow step moves that dial 1/16 of its axis, from -1 toward +1. A `BoxPoint` whose corners or follow ends leave [-1, 1] cannot be built, so a value outside the box cannot be sent.
 
-FIND probes the ticks `0, d, ..., 16d` (d = T/16). OFFSET probes `d/2 + i d` for i = 0..15. HOLD probes `(c - g, c, c + g)` around its centre c, with g = T // g_div (`hold.g_div`, 32 unless declared; the v3 files declare 16, so g = d and a HOLD bracket is 2d wide).
+FIND probes the ticks `0, d, ..., 16d` (d = T/16). OFFSET probes `d/2 + i d` for i = 0..15. HOLD probes `(c - g, c, c + g)` around its centre c, with g = T // g_div (`hold.g_div`, 32 unless declared; the v3 and v4 files declare 16, so g = d and a HOLD bracket is 2d wide).
 
 ## Budget viability
 
@@ -336,7 +336,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `tools/loc.py` | the code-line counter | 19 | none |
 | `tools/nullshare.py` | the null check | 32 | 35 |
 
-The tests total 755 code lines, and `tests/mutants.toml` holds 67 mutant rows.
+The tests total 766 code lines, and `tests/mutants.toml` holds 69 mutant rows.
 
 ## Status
 

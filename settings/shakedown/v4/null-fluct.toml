@@ -1,0 +1,59 @@
+# Null self-check for the fluct reader: the line of at.toml collapsed to its point at tick T/2.
+# Shakedown settings, version 4. A version that has run is never edited; the next version is a new directory.
+# The line (corners, T, primary), scan_points and the follow axis are frozen at v1.
+
+[line]
+T = 1024                  # declared convention: a multiple of 64, so d = T/16 = 64, d/2 = 32 and g = T/16 = 64 are whole ticks; v3: g = d, so HOLD reads on the FIND edge
+a = [0.0]                 # corner a, box coordinates: the null-check point, the base line at tick T/2
+b = [0.0]                 # corner b: equal to a (the declared null self-check line, J4 exempt case)
+primary = 0               # declared: the dial whose coordinate would increase (waived on a null-check line)
+null_check = true         # a declared, never-scored null self-check session
+
+[find]
+scan_points = 17          # fixed by the instrument: 17 points at d, plus at most one offset scan of 16
+
+[hold]
+move = 16                 # declared convention: ticks per raise or lower, d/4; settled at shakedown
+L = 4                     # declared convention: the L-th consecutive no-signal (or flat) step is LOST; settled at shakedown
+S = 4                     # declared convention: S consecutive stays make one follow step; settled at shakedown
+flat_advances_streak = true # declared convention: a flat step advances the streak; settled at shakedown
+g_div = 16                # v3: HOLD reads at centre +- T/16, the FIND edge, where a bracketed line still shows a slope
+
+[read]
+w = 500                   # declared convention: samples per measure read, a multiple of n_kicks + 1 = 5; settled at shakedown
+w_settle = 125            # derived: w / 4, samples per settle read (logged, never steers)
+n_kicks = 4               # declared convention: kicks per measure read, at t_j = (j + 1) w / 5 = 100, 200, 300, 400; settled at shakedown
+amp = 0.0                 # unused: this reader sends no drive
+
+[budget]
+min_hold = 10             # declared: the fewest HOLD steps the budget must allow (the default; never lower)
+min_follow = 2            # declared: the fewest follow steps the budget must allow with a follow axis (the default; never lower)
+
+[log]
+mode = "trace"            # declared: shakedown sessions run in trace mode
+
+[M]
+relation = "steering-path"
+direction = "dial-coordinate"
+provenance = "Steering"
+origin_ruling = "2026-11-15"
+across_sensors = "mean-after-reduce"
+across_reps = "mean"
+class = "interval-vs-zero"
+error = "replicate-se"
+n_rep = 3                 # declared convention: measure reads per probe; settled at shakedown
+reduce = { fluct = "variance" }
+resolution = { confidence = 0.95 } # v3: a declared 95 % confidence, resolved to the Student t quantile for n_rep - 1 degrees of freedom; z = 2 was too narrow at n_rep = 3
+selection = { find = "largest-min-abs-A" }
+
+[M.keeps]
+reduce = "the mean square deviation of each sensor's measure read about its own mean"
+across_sensors = "the mean over sensors of each sensor's reduced reading"
+across_reps = "the mean of the n_rep measure-read readings"
+class = "whether a +- t(0.95, n_rep - 1) s lies above, below or across zero"
+
+[M.discards]
+reduce = "the window mean, the sample order, and any structure in time"
+across_sensors = "which sensor gave which"
+across_reps = "their order"
+class = "the size of a"
