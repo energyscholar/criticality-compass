@@ -65,7 +65,7 @@ A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`
 
 | key | type and rule | default |
 |---|---|---|
-| `line.T` | int ≥ 64, a multiple of 64 (so d = T/16, d/2 and g = T/32 are whole ticks) | none |
+| `line.T` | int ≥ 64, a multiple of 64 (so d = T/16, d/2 and g = T/g_div are whole ticks) | none |
 | `line.a`, `line.b` | the two corners: lists of numbers, one per dial, the same length | none |
 | `line.primary` | int ≥ 0, a dial of the line; unless `null_check`, its coordinate strictly increases from `a` to `b` | none |
 | `line.null_check` | bool. True: the corners must be equal (see Null check) | `false` |
@@ -75,6 +75,7 @@ A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`
 | `hold.L` | int ≥ 1: the L-th consecutive streak step is `LOST` | none |
 | `hold.S` | int ≥ 1: S consecutive stays make one follow step | none |
 | `hold.flat_advances_streak` | bool: whether a `flat` call advances the streak | `true` |
+| `hold.g_div` | 16 or 32: HOLD reads at the centre ± T // g_div (16 is the FIND edge d) | `32` |
 | `read.w` | int ≥ 2: the measure-read window, a multiple of `n_kicks + 1` | none |
 | `read.w_settle` | int ≥ 1: the settle-read window | none |
 | `read.n_kicks` | int ≥ 1: kicks per measure read (used by the response reader) | none |
@@ -120,13 +121,13 @@ mode = "trace"
 [M]
 n_rep = 3
 reduce = { fluct = "variance" }
-resolution = { z = 2.0 }
+resolution = { z = 2.0 }          # or { confidence = 0.95 }, exactly one of the two
 selection = { find = "largest-min-abs-A" }
 keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
 discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }
 ```
 
-`settings/shakedown/v1/` holds the shakedown settings files, one per world class: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
+`settings/shakedown/v3/` (and the earlier `v1/` and `v2/`, never edited) holds the shakedown settings files, one per world class; v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
 
 ## Positions and the line
 
@@ -138,7 +139,7 @@ u = a + (tick / T) (b - a) + (j / J) f
 
 With no follow axis, J = 1 and f = 0. With a follow axis, J = 16 (`FOLLOW_STEPS`) and f is +2 on the follow dial and 0 elsewhere, so each follow step moves that dial 1/16 of its axis, from -1 toward +1. A `BoxPoint` whose corners or follow ends leave [-1, 1] cannot be built, so a value outside the box cannot be sent.
 
-FIND probes the ticks `0, d, ..., 16d` (d = T/16). OFFSET probes `d/2 + i d` for i = 0..15. HOLD probes `(c - g, c, c + g)` around its centre c, with g = T/32.
+FIND probes the ticks `0, d, ..., 16d` (d = T/16). OFFSET probes `d/2 + i d` for i = 0..15. HOLD probes `(c - g, c, c + g)` around its centre c, with g = T // g_div (`hold.g_div`, 32 unless declared; the v3 files declare 16, so g = d and a HOLD bracket is 2d wide).
 
 ## Budget viability
 
@@ -244,7 +245,7 @@ A HOLD cell is the classes of (A_lo, A_hi, B) for the triple's readings (r0, r1,
 
 - fixed words: `relation = "steering-path"`, `direction = "dial-coordinate"`, `provenance = "Steering"`, `origin_ruling = "2026-11-15"`, `across_sensors = "mean-after-reduce"`, `across_reps = "mean"`, `class = "interval-vs-zero"`, `error = "replicate-se"`, `selection.find = "largest-min-abs-A"`;
 - exactly one `reduce.<reader>` with that reader's words (see Readers);
-- `resolution.z`, a finite number > 0, and `n_rep`, an int ≥ 2;
+- exactly one of `resolution.z`, a finite number > 0, or `resolution.confidence`, the float 0.95, which is resolved once to the Student t quantile for n_rep - 1 degrees of freedom (the table covers 1 to 30, so n_rep ≤ 31); and `n_rep`, an int ≥ 2;
 - `keeps.<item>` and `discards.<item>` for `reduce`, `across_sensors`, `across_reps` and `class`: texts of 1 to 120 characters.
 
 ## Log modes
@@ -322,20 +323,20 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/navigator.py` | the pure decision step and the one I/O loop | 140 | 350 |
 | `compass/readers.py` | the three readers, the probe and the reply hash | 58 | 200 |
 | `compass/replay.py` | recompute a log's decisions, and the one record door | 54 | 100 |
-| `compass/settings.py` | the settings parse, run-id check and viability check | 96 | 150 |
-| `compass/steering.py` | the one door to the kernel, `M` and the cells | 76 | 120 |
+| `compass/settings.py` | the settings parse, run-id check and viability check | 97 | 150 |
+| `compass/steering.py` | the one door to the kernel, `M` and the cells | 87 | 120 |
 | `compass/tables.py` | the alphabet and every total table | 62 | 150 |
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **893** | **2000** |
+| **compass total** | | **905** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
 | `tools/loc.py` | the code-line counter | 19 | none |
 | `tools/nullshare.py` | the null check | 32 | 35 |
 
-The tests total 730 code lines, and `tests/mutants.toml` holds 67 mutant rows.
+The tests total 755 code lines, and `tests/mutants.toml` holds 67 mutant rows.
 
 ## Status
 

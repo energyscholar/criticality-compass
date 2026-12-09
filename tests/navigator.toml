@@ -1,6 +1,6 @@
 # A small one-dial line for the navigator tests (a test fixture, not a shakedown file): the fluct reader on short windows.
 [line]
-T = 1024                  # declared convention: a multiple of 64, so d = 64 and g = 32 are whole ticks
+T = 1024                  # declared convention: a multiple of 64, so d = 64 and g = 32 (the default g_div = 32) are whole ticks
 a = [-1.0]                # corner a, box coordinates
 b = [1.0]                 # corner b
 primary = 0               # the dial whose coordinate strictly increases with tick
