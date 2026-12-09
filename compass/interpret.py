@@ -22,7 +22,7 @@ NOTE = {"quiet": "This run was logged in quiet mode: only its start and end were
         "io": "This run was logged in io mode: its phases, reads, decisions and wire lines were recorded, but not its kernel values.",
         "trace": "This run was logged in trace mode: its phases, reads, decisions, wire lines and kernel values were recorded.",
         "none": "This log has no header: the run ended before its session opened."}
-SCAN = {"bracket": "bracketed a peak in the reading", "wide": "found a peak wider than one bracket, so the offset scan follows",
+SCAN = {"bracket": "bracketed a peak in the reading", "wide": "found a peak wider than one bracket",
         "none": "found no peak in the reading", "refused": "met a reading that could not be evaluated, so no peak was sought",
         None: "is still reading"}
 STOPPED = {"HORIZON": "It stopped because the plant's budget ran out.",

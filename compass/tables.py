@@ -73,7 +73,7 @@ CALL_MAP = table(CALL, CALL_KEYS)
 # The phase table. States: ("FIND",) the 17-point scan, ("OFFSET",) the one offset scan, and ("HOLD", i, j): i is the streak
 # (consecutive no-signal steps, and flat steps when flat_advances_streak), j the count of consecutive stays (AXIS only).
 # Scan events: bracket (a span of exactly two scan steps), wide (a wider span: run the offset scan), none, refused (a reading in
-# the scan was refused at the door). The offset scan pairs adjacent edges only, so `wide` cannot come from it: that row is INTERNAL.
+# the scan was refused at the door). The offset scan is the last scan: its `wide` span, like a bracket, enters HOLD at its midpoint.
 # HOLD events are the calls and UNREACHABLE. Effects: keep, move+ / move- (by `move` ticks), follow (one follow step on the
 # second dial, HOLD resumes at the same centre), scan-offset, enter-hold, end (the next state is then a terminal).
 #   stay       resets the streak; counts one stay; the S-th consecutive stay is a follow (AXIS) and resets the count.
@@ -108,7 +108,7 @@ def phase_rows(L, S, flat_advances, axis):
     streak = ("no-signal", "flat") if flat_advances else ("no-signal",)
     rows = [((scan, "bracket"), ("enter-hold", hold(0, 0))) for scan in (("FIND",), ("OFFSET",))]
     rows += [((scan, ev), ("end", "NO_ONSET")) for scan in (("FIND",), ("OFFSET",)) for ev in ("none", "refused")]
-    rows += [((("FIND",), "wide"), ("scan-offset", ("OFFSET",))), ((("OFFSET",), "wide"), ("end", "INTERNAL"))]
+    rows += [((("FIND",), "wide"), ("scan-offset", ("OFFSET",))), ((("OFFSET",), "wide"), ("enter-hold", hold(0, 0)))]
     held = list(product(range(L), js))
     rows += [((hold(i, j), "raise"), ("move+", hold(0, 0))) for i, j in held]
     rows += [((hold(i, j), "lower"), ("move-", hold(0, 0))) for i, j in held]

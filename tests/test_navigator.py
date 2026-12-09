@@ -187,8 +187,16 @@ def n13():
             and all(type(settings.ready(s, ch.Hello(len(s.a), 1, 1, 200000))) is not tables.Refused for s in got))
 
 
+def n14():
+    # an offset scan brackets across a band of UNRES edges: P, U, N is one candidate of any width, and HOLD starts at its midpoint
+    a = navigator.decide(navigator.start(conf()), scan([U] * 5 + [P, P, U, N, N] + [U] * 6))[0]
+    t = navigator.ticks(a)
+    b, went = navigator.decide(a, scan([U] * 5 + [P, U, N] + [U] * 7))
+    return (b.key, went, b.lo, b.hi, b.c) == (tables.hold(0, 0), "go", t[5], t[8], (t[5] + t[8]) // 2)
+
+
 bad = 0
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13)):
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14)):
     try:
         ok = check()
     except Exception as e:

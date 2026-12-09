@@ -245,6 +245,20 @@ new = "(((\"FIND\",), \"wide\"), (\"enter-hold\", hold(0, 0)))"
 tests = ["tests/test_navigator.py"]
 
 [[mutant]]
+name = "offset-keeps-unres"      # N14: the offset scan pairs across a band of UNRES edges
+file = "compass/navigator.py"
+old = "\"OFFSET\": (\"UNRES\",)"
+new = "\"OFFSET\": ()"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "offset-wide-internal"      # N14: a wide span from the offset scan enters HOLD
+file = "compass/tables.py"
+old = "(((\"OFFSET\",), \"wide\"), (\"enter-hold\", hold(0, 0)))"
+new = "(((\"OFFSET\",), \"wide\"), (\"end\", \"INTERNAL\"))"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
 name = "swap-raise-lower"      # N2: raise moves the centre down, lower up
 file = "compass/navigator.py"
 old = "MOVE = {\"keep\": 0, \"move+\": 1, \"move-\": -1}"

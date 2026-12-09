@@ -156,7 +156,7 @@ A failure ends the session as `REFUSED_SETTINGS` (exit 3), with the header alrea
 The navigator (`compass/navigator.py`) is a pure step `decide(state, cells)` over two generated tables, the call table and the phase table (`compass/tables.py`), and one I/O loop around it.
 
 - **FIND** reads 17 probes and forms one path over them; each edge's A is the later probe's reading minus the earlier one's, classed `SIG+`, `UNRES` or `SIG-`. Dropping the `UNRES` edges, each adjacent (`SIG+`, `SIG-`) pair is a candidate peak; the candidate whose smaller |A| of its two flanks is largest is selected (`selection.find = "largest-min-abs-A"`). A span of exactly 2d is the bracket, and HOLD starts at its midpoint. A wider span runs OFFSET. No candidate, or a refused reading, ends in `NO_ONSET`.
-- **OFFSET** reads 16 probes between the FIND ticks and pairs adjacent edges only, so its bracket is always 2d. No candidate, or a refused reading, ends in `NO_ONSET`.
+- **OFFSET** reads 16 probes between the FIND ticks and pairs edges as FIND does, dropping UNRES, and its candidate at any width starts HOLD at its midpoint. No candidate, or a refused reading, ends in `NO_ONSET`.
 - **HOLD** reads the triple, looks its cell up in the call table and applies the phase table's effect. `raise` and `lower` move the centre by `move` ticks; `stay` keeps it; `no-signal` (and `flat`, when `flat_advances_streak` is true) advances the streak, and the L-th consecutive streak step ends in `LOST`. With `flat_advances_streak` false, `flat` holds the streak without advancing or resetting it. With a follow axis, the S-th consecutive stay is a follow step: the follow index rises by one and HOLD resumes at the same centre.
 
 The phase table is generated from L, S, the flag and the axis kind, and checked to be total and unique over every (state, event) pair (test T2).
@@ -177,7 +177,7 @@ Nine terminals (`TERMINALS` in `compass/tables.py`), each with one sentence in t
 - `WIRE_MALFORMED`: the plant sent a reply the wire contract does not allow, or an unrequested bye.
 - `PLANT_ABSENT`: the transport closed without a reply.
 - `REFUSED_SETTINGS`: the settings or run id were refused at parse, or the settings do not fit this plant.
-- `INTERNAL`: a table cell that real readings cannot reach (an `UNREACHABLE` call, or a wide bracket from OFFSET).
+- `INTERNAL`: a table cell that real readings cannot reach (an `UNREACHABLE` call).
 
 Every terminal except a lost transport sends one `bye`. The O record carries the reply hash taken after it.
 
