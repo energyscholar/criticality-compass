@@ -95,8 +95,25 @@ def s3():
             and all(isinstance(r, tables.Refused) and r.terminal == "REFUSED_SETTINGS" for r in got))
 
 
+def s4():
+    # a declared confidence resolves once to t(0.95, n_rep - 1); the same edge is UNRES with it and SIG+ with a declared z = 2
+    e = 0.3 / math.sqrt(2)
+    edge = lambda m: steering.path(steering.parse_m(m), [readers.Probe(0.0, e), readers.Probe(1.0, e)]).code
+    conf = m_table(resolution={"confidence": 0.95})
+    return edge(conf) == ("UNRES",) and edge(m_table()) == ("SIG+",) and steering.parse_m(conf).z == 4.303
+
+
+def s5():
+    # the quantile table is keyed by nu; the refusals: confidence 0.9, n_rep out of the table, both keys, neither key; a z file parses
+    refused = [m_table(resolution={"confidence": 0.9}), m_table(resolution={"confidence": 0.95}, n_rep=40),
+               m_table(resolution={"confidence": 0.95, "z": 2.0}), m_table(resolution={}), m_table(resolution={"confidence": 1})]
+    got = [steering.parse_m(t) for t in refused]
+    return (steering.T95[2] == 4.303 and list(steering.T95) == list(range(1, 31)) and isinstance(steering.parse_m(m_table()), steering.M)
+            and all(isinstance(r, tables.Refused) and r.terminal == "REFUSED_SETTINGS" for r in got))
+
+
 bad = 0
-for name, check in (("S-seal", s_seal), ("S-plant", s_plant), ("S1", s1), ("S2", s2), ("S3", s3)):
+for name, check in (("S-seal", s_seal), ("S-plant", s_plant), ("S1", s1), ("S2", s2), ("S3", s3), ("S4", s4), ("S5", s5)):
     try:
         ok = check()
     except Exception as e:

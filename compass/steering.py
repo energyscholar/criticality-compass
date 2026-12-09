@@ -12,7 +12,8 @@ The declaration (README, "Origin declaration and M"; declared under the Origin's
      value; rho_base and chi_0 are not declared, so R is NOT_EVALUATED.
 Kernel: A[e] = x[src] - x[tgt]; B[e] = A[e] + the sum of A over the edges leaving tgt(e) (one hop). On a triple, A_lo = r1 - r0,
 A_hi = r2 - r1, and B at the edge whose target is the centre is B[e1] = r2 - r0.
-Classes: the class projection C ([M] class = "interval-vs-zero"): the interval [a - z s, a + z s] lies above zero (SIG+), below it
+Classes: the class projection C ([M] class = "interval-vs-zero"): z is declared (resolution.z) or resolved once from a declared
+confidence 0.95 to the Student t quantile T95[n_rep - 1]; the interval [a - z s, a + z s] lies above zero (SIG+), below it
 (SIG-) or across it (UNRES). s for A on edge i (nodes i, i + 1) is sqrt(e_i^2 + e_{i+1}^2); for B on edge i >= 1 (r_{i+1} - r_{i-1})
 it is sqrt(e_{i-1}^2 + e_{i+1}^2), and on the terminal edge, where B = A, it is A's.
 Mining source: legacy cc/hold.py and cc/holdtab.py (tag legacy-5c719ce), whose hand-rolled reading difference this replaces.
@@ -24,6 +25,10 @@ import numpy as np
 
 from compass import kernel, readers
 from compass.tables import CLASS_OF, NOT_EVALUATED, Refused
+
+# Student t, two-sided 0.95, keyed by degrees of freedom nu = n_rep - 1. Edge s uses nu = n_rep - 1, which is conservative.
+T95 = dict(enumerate((12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+                      2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042), 1))
 
 R = NOT_EVALUATED       # rho_base and chi_0 are undeclared: R is never evaluated and never a number
 
@@ -68,11 +73,18 @@ WORDS = {"relation": "steering-path", "direction": "dial-coordinate", "provenanc
 TEXTED = ("reduce", "across_sensors", "across_reps", "class")      # the items that carry keeps and discards text
 
 
-def _rules(reader):
-    """The exact key set of [M] for this reader, each key with its test."""
+def _conf(v):
+    return type(v) is float and v == 0.95      # the one declared confidence, whose table is T95
+
+
+RESOLUTION = {"resolution.z": _positive, "resolution.confidence": _conf}     # [M] declares exactly one of these
+
+
+def _rules(reader, res):
+    """The exact key set of [M] for this reader and its one resolution key, each key with its test."""
     rules = {k: _is(v) for k, v in WORDS.items()}
     rules.update({k: _is(v) for k, v in reader.m.items()})
-    rules.update({"resolution.z": _positive, "n_rep": _count})
+    rules.update({res: RESOLUTION.get(res, _positive), "n_rep": _count})
     rules.update({f"{side}.{item}": _text for side in ("keeps", "discards") for item in TEXTED})
     return rules
 
@@ -91,13 +103,19 @@ def parse_m(table):
     names = [p.split(".", 1)[1] for p in flat if p.startswith("reduce.")]
     if len(names) != 1 or names[0] not in readers.READERS:
         return Refused("REFUSED_SETTINGS", "[M] must declare exactly one reduce.<reader>, one of " + ", ".join(readers.READERS))
-    rules = _rules(readers.READERS[names[0]])
+    res = [p for p in flat if p.startswith("resolution.")]
+    if len(res) != 1:
+        return Refused("REFUSED_SETTINGS", "[M] must declare exactly one of resolution.z, resolution.confidence")
+    rules = _rules(readers.READERS[names[0]], res[0])
     extra, missing = sorted(set(flat) - set(rules)), sorted(set(rules) - set(flat))
     wrong = sorted(p for p in set(rules) & set(flat) if not rules[p](flat[p]))
     if extra or missing or wrong:
         return Refused("REFUSED_SETTINGS", f"[M] is not as declared: undeclared {extra}, missing {missing}, wrong {wrong}")
+    if res[0] == "resolution.confidence" and flat["n_rep"] - 1 not in T95:
+        return Refused("REFUSED_SETTINGS", f"[M] resolution.confidence needs n_rep - 1 in 1..{len(T95)}")
+    z = T95.get(flat["n_rep"] - 1) if res[0] == "resolution.confidence" else float(flat[res[0]])
     texts = tuple(sorted((p, flat[p]) for p in flat if p.split(".")[0] in ("keeps", "discards")))
-    return M(names[0], float(flat["resolution.z"]), flat["n_rep"], texts)
+    return M(names[0], z, flat["n_rep"], texts)
 
 
 def _class(a, s, z):
