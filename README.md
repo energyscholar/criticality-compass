@@ -128,7 +128,7 @@ keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
 discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }
 ```
 
-`settings/shakedown/v5/howl.toml` is v2's `dhopf-d1.toml` with the escalation reading declared (`escalate = { level = 0.02, rows = 100 }`), `hold.margin = 64` and `flat_advances_streak = false`. `settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
+`settings/shakedown/v5/howl.toml` is v2's `dhopf-d1.toml` with the escalation reading declared (`escalate = { level = 0.02, rows = 100 }`), `hold.margin = 64` and `flat_advances_streak = false`. `settings/shakedown/v6/howl.toml` is v5 with `w = 780` and no follow axis (the longest measure read the budget rule allows at n_rep 3). `settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
 
 ## Positions and the line
 
