@@ -1,5 +1,5 @@
 """Packaging tests. X-loc: every compass module is at or under its code-line cap, the total is at or under 2000, and tools/nullshare.py
-is at or under its cap of 35. X-pkg: the packages in pyproject.toml are exactly the dotted package names under compass/. NS1: tools/nullshare.py gives p0 in [0.86, 0.91] for n_rep = 3, z = 2 (seeded, 10^5 draws; the delta
+is at or under its cap of 35, and tools/nearness.py at or under its cap of 140. X-pkg: the packages in pyproject.toml are exactly the dotted package names under compass/. NS1: tools/nullshare.py gives p0 in [0.86, 0.91] for n_rep = 3, z = 2 (seeded, 10^5 draws; the delta
 audit measured 0.884), and the share of a constructed log counts only the UNRES edges of its first scan.
 
 Reads  : the tree this file sits in, through tools/loc.py, and tests/navigator.toml. Writes: `ok NAME` / `FAIL NAME` lines; exit 1 on any FAIL.
@@ -26,6 +26,7 @@ def xloc():
     mods = loc.modules(ROOT)
     over = [f"{m} {n} > {CAPS.get(m, 'no cap')}" for m, n in mods.items() if n > CAPS.get(m, -1)]
     over += [f"total {sum(mods.values())} > {TOTAL}"] * (sum(mods.values()) > TOTAL) + ["tools/nullshare.py > 35"] * (loc.count(ROOT / "tools/nullshare.py") > 35)
+    over += ["tools/nearness.py > 140"] * (loc.count(ROOT / "tools/nearness.py") > 140)
     print("\n".join("  " + o for o in over), end="\n" * bool(over))
     return not over
 

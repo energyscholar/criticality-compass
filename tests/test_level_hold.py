@@ -1,6 +1,8 @@
-"""Level-HOLD tests LH1-LH6: a declared reference (prime, target, tolerance, direction) in [hold] makes HOLD read one probe per step
+"""Level-HOLD tests LH1-LH12: a declared reference (prime, target, tolerance, direction) in [hold] makes HOLD read one probe per step
 and class it against target +- tolerance (steering.level). On the navigator test fixture (the fluct reader), with probes made by hand
-(LH1-LH4) and through a recording channel whose plant answers a reading that rises with tick (LH5, LH6).
+(LH1-LH4, LH7-LH12) and through a recording channel whose plant answers a reading that rises with tick (LH5, LH6).
+LH4, LH7, LH8: an escalation under a prime re-enters HOLD margin ticks below the tick that tipped. LH3, LH9-LH12: an overlap is "flat",
+which under flat_advances_streak = false holds the no-signal streak and breaks the stay run, and under the default true is a no-signal.
 """
 import dataclasses, io, json, math, pathlib, sys, tomllib
 
@@ -35,7 +37,8 @@ def lh1():
 
 
 def lh2():
-    # a level FIND: one in-band run or one crossing in the declared direction is the span HOLD starts at; none or several is NO_ONSET
+    # a level FIND: one in-band run or one crossing in the declared direction is the span HOLD starts at; none or several is NO_ONSET.
+    # The third case (an overlap between the two flanks) is NO_ONSET: it keeps the mutant level-overlap-stays RED; leave it as it is.
     s = settings.build(declaration())
     got = [navigator.decide(navigator.start(s), navigator.cells_of("FIND", s.m, probes, s.reference)) for probes in
            ([ABOVE] * 8 + [INSIDE] + [BELOW] * 8, [ABOVE] * 8 + [BELOW] * 9, [ABOVE] * 8 + [OVERLAP] + [BELOW] * 8,
@@ -44,21 +47,81 @@ def lh2():
 
 
 def lh3():
-    # a primed HOLD reads one probe at the prime; direction -1: above the band raises, below lowers, inside stays, else no-signal
+    # a primed HOLD reads one probe at the prime; direction -1: above the band raises, below lowers, inside stays, an overlap is flat
+    # (a declared change: it was no-signal), a refused reading is no-signal
     s = settings.build(declaration(512))
     st = navigator.start(s)
     got = [navigator.decide(st, navigator.cells_of("HOLD", s.m, [p], s.reference)) for p in (ABOVE, BELOW, INSIDE, OVERLAP, MISSING)]
     return (navigator.ticks(st) == [512] and st.key == tables.hold(0, 0)
             and [(t, n.said, n.c) for n, t in got] == [("go", "raise", 528), ("go", "lower", 496), ("go", "stay", 512),
-                                                       ("go", "no-signal", 512), ("go", "no-signal", 512)])
+                                                       ("go", "flat", 512), ("go", "no-signal", 512)])
 
 
 def lh4():
-    # a tipped probe in a primed HOLD is an escalation that HOLDs again at the prime (never a rescan from tick 0), from anywhere
+    # a tipped probe in a primed HOLD is an escalation that HOLDs again margin (64) ticks below the tick that tipped (a declared change:
+    # it was the prime), never a rescan from tick 0; the reported bracket is (the re-entry, the tipped tick)
     s = settings.build(declaration(512))
     st = navigator.decide(navigator.start(s), navigator.cells_of("HOLD", s.m, [ABOVE], s.reference))[0]
     nxt, t = navigator.decide(st, navigator.cells_of("HOLD", s.m, [navigator.TIPPED], s.reference))
-    return (st.c, t, nxt.key, nxt.c, nxt.said) == (528, "go", tables.hold(0, 0), 512, "escalation")
+    return (st.c, t, nxt.key, nxt.c, nxt.lo, nxt.hi, nxt.said) == (528, "go", tables.hold(0, 0), 464, 464, 528, "escalation")
+
+
+def fold(s, probes, st=None):
+    """The (state, terminal) of each decision of a level HOLD over one probe per step, from `st` (default the start), to a terminal."""
+    out, st = [], st or navigator.start(s)
+    for p in probes:
+        st, t = navigator.decide(st, navigator.cells_of("HOLD", s.m, [p], s.reference))
+        out.append((st, t))
+        if t != "go":
+            break
+    return out
+
+
+def lh7():
+    # two tips descend twice: 512 tips, HOLD at 448; 448 tips, HOLD at 384 (the prime is the first entry only)
+    got = fold(settings.build(declaration(512)), [navigator.TIPPED, INSIDE, navigator.TIPPED])
+    return [(st.c, t, st.said) for st, t in got] == [(448, "go", "escalation"), (448, "go", "stay"), (384, "go", "escalation")]
+
+
+def lh8():
+    # a re-entry below tick 0 ends BOX_EDGE: a prime at 32 tips, 32 - 64 is off the line; the centre is unchanged
+    got = fold(settings.build(declaration(32)), [navigator.TIPPED])
+    return [(st.c, t, st.said) for st, t in got] == [(32, "BOX_EDGE", "escalation")]
+
+
+def level(flat, axis=False, prime=512):
+    d = declaration(prime)
+    d["hold"]["flat_advances_streak"] = flat
+    d["line"].update({False: {}, True: {"a": [-1.0, -1.0], "b": [1.0, -1.0]}}[axis])
+    d.update({False: {}, True: {"follow": {"dial": 1}}}[axis])
+    return settings.build(d)
+
+
+def lh9():
+    # flat_advances_streak = false (the fixture's L = 4): L + 1 overlaps hold the streak and never end LOST; L refused readings do
+    s = level(False)
+    over, missing = fold(s, [OVERLAP] * 5), fold(s, [MISSING] * 5)
+    return ([t for _, t in over] == ["go"] * 5 and over[-1][0].key == tables.hold(0, 0)
+            and [t for _, t in missing] == ["go"] * 3 + ["LOST"])
+
+
+def lh10():
+    # an overlap between two refused readings neither resets nor advances the no-signal streak
+    got = fold(level(False), [MISSING, OVERLAP, MISSING])
+    return [st.key for st, _ in got] == [tables.hold(1, 0), tables.hold(1, 0), tables.hold(2, 0)]
+
+
+def lh11():
+    # on a follow axis (S = 4) S overlaps do not follow: an overlap breaks the stay run; S insides do follow
+    s = level(False, axis=True)
+    over, inside = fold(s, [OVERLAP] * 4), fold(s, [INSIDE] * 4)
+    return ([st.j for st, _ in over] == [0] * 4 and [st.said for st, _ in over] == ["flat"] * 4
+            and inside[-1][0].j == 1 and [st.j for st, _ in fold(s, [INSIDE] * 3 + [OVERLAP] + [INSIDE] * 3)] == [0] * 7)
+
+
+def lh12():
+    # the fixture's default flat_advances_streak = true keeps today's behaviour: L overlaps end LOST
+    return [t for _, t in fold(level(True), [OVERLAP] * 4)] == ["go"] * 3 + ["LOST"]
 
 
 class Rising:
@@ -116,7 +179,8 @@ def lh6():
 
 
 bad = 0
-for name, check in (("LH1", lh1), ("LH2", lh2), ("LH3", lh3), ("LH4", lh4), ("LH5", lh5), ("LH6", lh6)):
+for name, check in (("LH1", lh1), ("LH2", lh2), ("LH3", lh3), ("LH4", lh4), ("LH5", lh5), ("LH6", lh6), ("LH7", lh7), ("LH8", lh8),
+                    ("LH9", lh9), ("LH10", lh10), ("LH11", lh11), ("LH12", lh12)):
     ok = check()
     print(("ok " if ok else "FAIL ") + name)
     bad += not ok

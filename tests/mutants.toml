@@ -583,8 +583,8 @@ tests = ["tests/test_navigator.py"]
 [[mutant]]
 name = "rescan-stays"          # N20, N21: an escalation in HOLD does not re-find
 file = "compass/navigator.py"
-old = "True: (nxt, state.c)"
-new = "True: (state.key, state.c)"
+old = "True: (dataclasses.replace(state, key=nxt, c=state.c, said=said), \"go\")"
+new = "True: (dataclasses.replace(state, key=state.key, c=state.c, said=said), \"go\")"
 tests = ["tests/test_navigator.py"]
 
 [[mutant]]
@@ -667,8 +667,8 @@ tests = ["tests/test_level_hold.py"]
 [[mutant]]
 name = "level-rescan-from-zero"          # LH4: a HOLD escalation under a prime rescans from tick 0
 file = "compass/navigator.py"
-old = "key, c = {True: (nxt, state.c), False: (tables.hold(0, 0), prime)}[prime is None]"
-new = "key, c = (nxt, state.c)"
+old = "False: again}[(r.reference or (None,))[0] is None]"
+new = "False: again}[True]"
 tests = ["tests/test_level_hold.py"]
 
 [[mutant]]
@@ -698,3 +698,31 @@ file = "compass/settings.py"
 old = "(flat.get(\"hold.prime\", 0) <= flat[\"line.T\"] and"
 new = "(True and"
 tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-reenter-at-prime"          # LH4, LH7: a HOLD escalation under a prime re-enters at the prime, not below the tipped tick
+file = "compass/navigator.py"
+old = "c = state.c - r.margin"
+new = "c = (r.reference or (state.c,))[0]"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-overlap-no-signal"          # LH3, LH9, LH10: an overlap is a no-signal that advances the streak toward LOST
+file = "compass/navigator.py"
+old = "\"overlap\": \"flat\""
+new = "\"overlap\": \"no-signal\""
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "nearness-nonfinite-zero"          # NR7: a non-finite or tipped read is counted as K = 0, not skipped
+file = "tools/nearness.py"
+old = "READ = {\"x\": math.nan, \"t\": math.nan}"
+new = "READ = {\"x\": 0.0, \"t\": 0.0}"
+tests = ["tests/test_nearness.py"]
+
+[[mutant]]
+name = "nearness-edge-without-class"          # NR3, NR5: the edge is printed whatever the slope's class
+file = "tools/nearness.py"
+old = "edge = by_class(bc, "
+new = "edge = by_class(\"SIG-\", "
+tests = ["tests/test_nearness.py"]

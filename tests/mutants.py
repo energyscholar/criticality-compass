@@ -1,4 +1,4 @@
-"""Mutant runner. For each row of tests/mutants.toml: copy compass/, tests/, tools/, docs/ and pyproject.toml (when present) to a temp dir, replace `old` by `new`
+"""Mutant runner. For each row of tests/mutants.toml: copy compass/, tests/, tools/, docs/, settings/ and pyproject.toml (when present) to a temp dir, replace `old` by `new`
 in `file`, run the named test scripts, and expect RED. An absent `old` is BROKEN (the row is stale); a green run is SURVIVED.
 `--self` runs two built-in rows on a one-file tree: an absent `old` must report BROKEN and an identity replacement SURVIVED.
 Exit 0 only when every row is RED (or, with --self, when both reports are as expected)."""
@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def run_row(row, root):
     """Verdict for one row against the tree at `root`: RED, SURVIVED or BROKEN."""
     with tempfile.TemporaryDirectory() as tmp:
-        for d in ("compass", "tests", "tools", "docs"):
+        for d in ("compass", "tests", "tools", "docs", "settings"):
             if (root / d).is_dir():
                 shutil.copytree(root / d, pathlib.Path(tmp, d), ignore=shutil.ignore_patterns("__pycache__"))
         if (root / "pyproject.toml").is_file():

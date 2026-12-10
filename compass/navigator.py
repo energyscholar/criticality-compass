@@ -131,10 +131,14 @@ def _followed(state, nxt, effect, said):
 
 
 def _rescan(state, nxt, effect, said):
-    """An escalation in HOLD: a new FIND, or, with a declared prime, HOLD again at the prime (never a scan up through the onset)."""
-    prime = (state.rules.reference or (None,))[0]
-    key, c = {True: (nxt, state.c), False: (tables.hold(0, 0), prime)}[prime is None]
-    return dataclasses.replace(state, key=key, c=c, said=said), "go"
+    """An escalation in HOLD: a new FIND; or, with a declared prime, HOLD again `margin` ticks below the tick that tipped (a level HOLD
+    reads its one probe at c), as `_below` enters below a tipped scan probe: the onset lies above. Never a scan up through the onset,
+    and never back at the prime, which is the first entry only. A re-entry off the line is BOX_EDGE."""
+    r = state.rules
+    c = state.c - r.margin
+    again = {True: (dataclasses.replace(state, key=tables.hold(0, 0), c=c, lo=c, hi=state.c, said=said), "go"),
+             False: (dataclasses.replace(state, said=said), "BOX_EDGE")}[0 <= c <= r.T]
+    return {True: (dataclasses.replace(state, key=nxt, c=state.c, said=said), "go"), False: again}[(r.reference or (None,))[0] is None]
 
 
 EFFECT = {"keep": _moved, "move+": _moved, "move-": _moved, "follow": _followed, "rescan": _rescan,
@@ -143,7 +147,9 @@ HOLD_EVENT = {tuple: tables.CALL_MAP.__getitem__, str: tables.CALL_MAP.__getitem
 
 
 # A level HOLD's calls: the level class of its one probe against the target; `before` the target in the declared direction raises.
-LEVEL_EVENTS = {sign: {**HOLD_EVENT, str: {"inside": "stay", "overlap": "no-signal", tables.NOT_EVALUATED: "no-signal", before: "raise",
+# An overlap (the interval across a band edge) is "flat": with flat_advances_streak = false it holds the no-signal streak (neither
+# advances nor resets it) and breaks the stay run, so it is evidence neither of loss nor of being on target.
+LEVEL_EVENTS = {sign: {**HOLD_EVENT, str: {"inside": "stay", "overlap": "flat", tables.NOT_EVALUATED: "no-signal", before: "raise",
                                            after: "lower"}.__getitem__} for sign, (before, after) in LEVEL_CROSSINGS.items()}
 
 

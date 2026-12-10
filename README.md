@@ -76,7 +76,7 @@ A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`
 | `hold.S` | int ≥ 1: S consecutive stays make one follow step | none |
 | `hold.flat_advances_streak` | bool: whether a `flat` call advances the streak | `true` |
 | `hold.g_div` | 16 or 32: HOLD reads at the centre ± T // g_div (16 is the FIND edge d) | `32` |
-| `hold.margin` | int ≥ 0: after an escalation in a scan, HOLD starts this many ticks below the last quiet scan tick | `64` |
+| `hold.margin` | int ≥ 0: after an escalation in a scan, HOLD starts this many ticks below the last quiet scan tick; after an escalation in a primed HOLD, HOLD re-enters this many ticks below the tick that tipped | `64` |
 | `hold.target` | optional finite number: a level HOLD's target reading (see Phases) | absent |
 | `hold.tolerance` | optional number > 0: the level band's half-width, in the reading's units | absent |
 | `hold.direction` | optional int, 1 or -1: the sign with which the reading changes as the tick rises | absent |
@@ -134,7 +134,7 @@ keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
 discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }
 ```
 
-`settings/shakedown/v5/howl.toml` is v2's `dhopf-d1.toml` with the escalation reading declared (`escalate = { level = 0.02, rows = 100 }`), `hold.margin = 64` and `flat_advances_streak = false`. `settings/shakedown/v6/howl.toml` is v5 with `w = 780` and no follow axis (the longest measure read the budget rule allows at n_rep 3). `settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. `settings/shakedown/v7/howl.toml` is the howl on frame rows: the kicked ring-down reader, the rms escalation row, a level HOLD primed at tick 640 that keeps -K inside -0.7 ± 0.25, and the steps log. `settings/shakedown/v8/howl.toml` is v7 with a wider band (-K inside -0.85 ± 0.4) and `L = 8`, after v7's first live run lost on four interval overlaps near the target. `settings/shakedown/v9/howl.toml` is v8 with `L = 16`, after a v8 run lost on eight overlaps at a band edge. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
+`settings/shakedown/v5/howl.toml` is v2's `dhopf-d1.toml` with the escalation reading declared (`escalate = { level = 0.02, rows = 100 }`), `hold.margin = 64` and `flat_advances_streak = false`. `settings/shakedown/v6/howl.toml` is v5 with `w = 780` and no follow axis (the longest measure read the budget rule allows at n_rep 3). `settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. `settings/shakedown/v7/howl.toml` is the howl on frame rows: the kicked ring-down reader, the rms escalation row, a level HOLD primed at tick 640 that keeps -K inside -0.7 ± 0.25, and the steps log. `settings/shakedown/v8/howl.toml` is v7 with a wider band (-K inside -0.85 ± 0.4) and `L = 8`, after v7's first live run lost on four interval overlaps near the target. `settings/shakedown/v9/howl.toml` is v8 with `L = 16`, after a v8 run lost on eight overlaps at a band edge. `settings/shakedown/v10/howl.toml` is v9 with only its comments changed, for the code it runs under: an escalation under the prime re-enters below the tick that tipped, and an overlap holds the streak. `settings/nearness/howl-v10.toml` is the nearness declaration beside it (see Nearness readout); it is not a settings file. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
 
 ## Positions and the line
 
@@ -165,10 +165,10 @@ The navigator (`compass/navigator.py`) is a pure step `decide(state, cells)` ove
 
 - **FIND** reads 17 probes and forms one path over them; each edge's A is the later probe's reading minus the earlier one's, classed `SIG+`, `UNRES` or `SIG-`. Dropping the `UNRES` edges, each adjacent (`SIG+`, `SIG-`) pair is a candidate peak; the candidate whose smaller |A| of its two flanks is largest is selected (`selection.find = "largest-min-abs-A"`). A span of exactly 2d is the bracket, and HOLD starts at its midpoint. A wider span runs OFFSET. With no candidate the end depends on the scan: every edge resolved (no `UNRES`) ends in `NO_ONSET`; some edge `UNRES` (a peak may be hidden in it) ends in `CANT_TELL`; a refused reading ends in `CANT_TELL`.
 - **OFFSET** reads 16 probes between the FIND ticks and pairs edges as FIND does, dropping UNRES, and its candidate at any width starts HOLD at its midpoint. OFFSET is entered only after FIND resolved a rise and a fall, so an OFFSET scan with no candidate (resolved or not), or with a refused reading, disagrees with the first scan and ends in `CANT_TELL`.
-- **Escalation.** A plant can also go critical by tipping: its sensor runs away and stays there (a sustained run), instead of slowing to a peak. With the escalation reading declared (`[M] escalate`, see Readers), every measure read is checked; the first one that tipped ends its probe (no more reads are taken there) and the decision's probes. In FIND or OFFSET it is the onset: the onset lies between the scan tick one step d below the tipped probe (the last quiet tick) and the tipped probe, which are the reported bracket, and HOLD starts `hold.margin` ticks below the last quiet tick (`BOX_EDGE` when that triple would leave the line). In HOLD the escalation is counted (the S record says `escalation`) and answered by a new FIND from tick 0 at the same follow index, which stops at the next tip, then HOLD again; with `hold.prime` declared, by HOLD again at the prime (never a scan up through the onset). Undeclared, no read tips, and the peak path is the only one.
+- **Escalation.** A plant can also go critical by tipping: its sensor runs away and stays there (a sustained run), instead of slowing to a peak. With the escalation reading declared (`[M] escalate`, see Readers), every measure read is checked; the first one that tipped ends its probe (no more reads are taken there) and the decision's probes. In FIND or OFFSET it is the onset: the onset lies between the scan tick one step d below the tipped probe (the last quiet tick) and the tipped probe, which are the reported bracket, and HOLD starts `hold.margin` ticks below the last quiet tick (`BOX_EDGE` when that triple would leave the line). In HOLD the escalation is counted (the S record says `escalation`) and answered by a new FIND from tick 0 at the same follow index, which stops at the next tip, then HOLD again; with `hold.prime` declared, by HOLD again `hold.margin` ticks below the tick that tipped, the onset lying above it as in a scan (`BOX_EDGE` when that tick would leave the line); the prime is the first entry only, and a scan never climbs up through the onset. Undeclared, no read tips, and the peak path is the only one.
 - **HOLD** reads the triple, looks its cell up in the call table and applies the phase table's effect. `raise` and `lower` move the centre by `move` ticks; `stay` keeps it; `no-signal` (and `flat`, when `flat_advances_streak` is true) advances the streak, and the L-th consecutive streak step ends in `LOST`. With `flat_advances_streak` false, `flat` holds the streak without advancing or resetting it. With a follow axis, the S-th consecutive stay is a follow step: the follow index rises by one and HOLD resumes at the same centre.
 
-- **Level HOLD.** With `hold.target`, `hold.tolerance` and `hold.direction` declared, HOLD keeps the reading in a band instead of at a peak. Each step reads one probe at the centre, and `steering.level` classes it through the kernel (A over the declared edge from the probe to the target): the interval [gap - z e, gap + z e] lies inside ± tolerance (`inside`: stay), wholly above it (`above`), wholly below it (`below`), or across an edge (`overlap`: no-signal, as is a refused reading). With direction 1 (the reading rises with tick) `below` raises and `above` lowers; with -1 the reverse. A level scan (no prime) classes its 17 probes the same way: exactly one in-band run, or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; none or several ends in `NO_ONSET`. With `hold.prime` there is no scan: HOLD starts at the prime.
+- **Level HOLD.** With `hold.target`, `hold.tolerance` and `hold.direction` declared, HOLD keeps the reading in a band instead of at a peak. Each step reads one probe at the centre, and `steering.level` classes it through the kernel (A over the declared edge from the probe to the target): the interval [gap - z e, gap + z e] lies inside ± tolerance (`inside`: stay), wholly above it (`above`), wholly below it (`below`), or across an edge (`overlap`: the call `flat`, which with `flat_advances_streak = false` holds the no-signal streak, neither advancing nor resetting it, and breaks the stay run; a refused reading is no-signal). With direction 1 (the reading rises with tick) `below` raises and `above` lowers; with -1 the reverse. A level scan (no prime) classes its 17 probes the same way: exactly one in-band run, or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; none or several ends in `NO_ONSET`. With `hold.prime` there is no scan: HOLD starts at the prime.
 
 The phase table is generated from L, S, the flag and the axis kind, and checked to be total and unique over every (state, event) pair (test T2).
 
@@ -315,6 +315,15 @@ A sample rendering will be added after the first scored sessions.
 
 A null-check line (`null_check = true`) has equal corners, so every probe sits at the same point; it is declared and never scored. On such a line the first scan should see pure noise, and most of its edges should be `UNRES`. `python3 tools/nullshare.py LOG...` recomputes the classes of the first scan of each log from its R records and counts the `UNRES` share. It compares the share with p0, the pure-noise `UNRES` share for the logs' n_rep and z, found by a seeded Monte Carlo through the same probe and steering code (p0 ≈ 0.88 for n_rep = 3, z = 2). A log with no header record has no first scan: it counts zero edges, and one line `<file>: no header, not counted` names it. With no edges at all it prints `no edges: no verdict` and exits 0. Otherwise it prints the counts, p0, the threshold and the verdict: the settings version is rejected when the share is below p0 - 2 sqrt(p0 (1 - p0) / edges).
 
+## Nearness readout
+
+`python3 tools/nearness.py LOG DECLARATION [--follow]` reads one steps-mode log, finished or growing, and prints one line per HOLD step. It is a report, never a setpoint: nothing it prints reaches the navigator. It reads the log through the replay door (complete lines only, so a growing log's unterminated last line prints nothing until it is completed), and the log's own settings give the reader and z. A total table keyed by the reader gives the decay rate K of a reading (`kicked_ringdown`: K = -reading); any other reader prints one `NOT EVALUATED` line. A step's K is the mean of its finite measure reads with their replicate error; a non-finite or tipped read is skipped, never counted as zero. Each line carries:
+- measured: K ± its error, and the slowing time τ = 1/K when K's interval lies wholly above zero;
+- fitted: the edge, the zero of a least-squares line of K against tick over the last W finite reads, and its distance from the step's tick, printed only when the slope's interval lies wholly below zero (pooled over the window, so it does not follow drift inside it);
+- declared: nearness C = x / (x + y) and the slowing 1 / (1 - C) = 1 + x / y, with x = tick - t0 and y = K / b_cal, from the step's own K, so it follows drift step by step. This nearness C is a declared report, not the kernel's class projection C.
+
+The declaration is a TOML file beside the settings (`settings/nearness/`), not an `[M]` word: it always names `reader` and `W`; `t0` (the zero-feedback dial position, in ticks) and `b_cal` ± `sigma_b` (the measured slope magnitude) are declared together or not at all, and without them C prints `NOT EVALUATED (no t0 declared)`. Every field that cannot be evaluated prints `NOT EVALUATED` with its interval class.
+
 ## Wire contract
 
 `docs/wire-contract.md` is the only agreement between the instrument and a plant, and it is the authority; this is a summary. It is line-delimited JSON over a byte stream; requests and replies alternate, and the instrument speaks first. There are four requests: `hello`, `set`, `read` and `bye`. A `read` runs the plant forward w samples with an optional kick drive and returns the m sensors' samples and the budget spent. There are exactly two refusal words: `budget` (a read past the remaining budget) and `malformed` (anything else). No message can carry truth, state, names, units or a reset. Both sides compute a sha256 over every reply line, and the instrument writes it in its O record.
@@ -322,7 +331,7 @@ A null-check line (`null_check = true`) has equal corners, so every probe sits a
 ## Tests
 
 - `python3 tests/run.py` runs every `tests/test_*.py` script and prints `ok NAME` or `FAIL NAME`; it exits 1 on any failure.
-- `python3 tests/mutants.py` applies each row of `tests/mutants.toml` to a temporary copy of the tree (`compass/`, `tests/`, `tools/`, `docs/` and `pyproject.toml`) and expects the named tests to turn RED. A mutant row names a file, an `old` text, its `new` replacement and the test scripts that must catch it. A row whose `old` text is absent is BROKEN; one whose tests stay green SURVIVED. It exits 0 only when every row is RED.
+- `python3 tests/mutants.py` applies each row of `tests/mutants.toml` to a temporary copy of the tree (`compass/`, `tests/`, `tools/`, `docs/`, `settings/` and `pyproject.toml`) and expects the named tests to turn RED. A mutant row names a file, an `old` text, its `new` replacement and the test scripts that must catch it. A row whose `old` text is absent is BROKEN; one whose tests stay green SURVIVED. It exits 0 only when every row is RED.
 - `python3 tests/mutants.py --self` checks the runner itself on a one-file tree.
 - `python3 tools/loc.py` prints the code-line count of each module, the totals and the number of mutant rows.
 
@@ -338,7 +347,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/interpret.py` | the plain-language rendering of a log | 69 | 200 |
 | `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
 | `compass/log.py` | the one writer of the run log | 44 | 120 |
-| `compass/navigator.py` | the pure decision step and the one I/O loop | 186 | 350 |
+| `compass/navigator.py` | the pure decision step and the one I/O loop | 188 | 350 |
 | `compass/readers.py` | the four readers, the escalation reading, the probe and the reply hash | 89 | 200 |
 | `compass/replay.py` | recompute a log's decisions, and the one record door | 62 | 100 |
 | `compass/settings.py` | the settings parse, run-id check and viability check | 112 | 150 |
@@ -347,14 +356,15 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **1033** | **2000** |
+| **compass total** | | **1035** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
 | `tools/loc.py` | the code-line counter | 19 | none |
 | `tools/nullshare.py` | the null check | 32 | 35 |
+| `tools/nearness.py` | the nearness readout | 79 | 140 |
 
-The tests total 983 code lines, and `tests/mutants.toml` holds 100 mutant rows.
+The tests total 1103 code lines, and `tests/mutants.toml` holds 104 mutant rows.
 
 ## Status
 
