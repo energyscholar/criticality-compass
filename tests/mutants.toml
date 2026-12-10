@@ -726,3 +726,17 @@ file = "tools/nearness.py"
 old = "edge = by_class(bc, "
 new = "edge = by_class(\"SIG-\", "
 tests = ["tests/test_nearness.py"]
+
+[[mutant]]
+name = "follow-steps-ignored"          # a declared [follow] steps is not the J
+file = "compass/settings.py"
+old = "flat.get(\"follow.steps\", FOLLOW_STEPS)"
+new = "FOLLOW_STEPS"
+tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "follow-steps-without-dial"          # steps without a dial is accepted
+file = "compass/settings.py"
+old = "\"follow.steps\" not in flat or \"follow.dial\" in flat"
+new = "True"
+tests = ["tests/test_navigator.py"]

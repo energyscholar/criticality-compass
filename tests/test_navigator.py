@@ -286,7 +286,36 @@ def n22():
             and all(type(settings.ready(s, ch.Hello(2, 1, 256, 91239))) is tables.Refused for s in got))
 
 
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16), ("N17", n17), ("N18", n18), ("N19", n19), ("N20", n20), ("N21", n21), ("N22", n22)):
+def _steps(**follow):
+    d = tomllib.loads((ROOT / "tests/navigator.toml").read_text())
+    d["line"].update(a=[-1.0, -1.0], b=[1.0, -1.0])
+    d["follow"] = follow
+    return settings.build(d)
+
+
+def n23():
+    """[follow] steps = 64 with a dial parses to J = 64."""
+    s = _steps(dial=1, steps=64)
+    return type(s) is settings.Settings and s.J == 64
+
+
+def n24():
+    """[follow] dial alone keeps J = 16."""
+    s = _steps(dial=1)
+    return type(s) is settings.Settings and s.J == 16
+
+
+def n25():
+    """steps = 0 and steps = 1025 are refused."""
+    return all(type(_steps(dial=1, steps=v)) is tables.Refused for v in (0, 1025))
+
+
+def n26():
+    """steps without a dial is refused."""
+    return type(_steps(steps=64)) is tables.Refused
+
+
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16), ("N17", n17), ("N18", n18), ("N19", n19), ("N20", n20), ("N21", n21), ("N22", n22), ("N23", n23), ("N24", n24), ("N25", n25), ("N26", n26)):
     try:
         ok = check()
     except Exception as e:

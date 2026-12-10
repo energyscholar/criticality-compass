@@ -3,13 +3,13 @@
 Reads  : the settings file's text (TOML) and, for `ready`, the plant's hello. Writes: nothing.
 Returns: a `Settings`, or a Refused value whose terminal is REFUSED_SETTINGS and whose sentence says why. Nothing here raises.
 Tables : [line] T, a, b (the two corners, box coordinates, one per dial), primary (the dial whose coordinate strictly increases with
-         tick), null_check; [follow] dial (optional: the secondary dial of a follow axis); [find] scan_points; [hold] move, L, S,
+         tick), null_check; [follow] dial (optional: the secondary dial of a follow axis), steps (optional, 1..1024, default 16: its J, needs dial); [find] scan_points; [hold] move, L, S,
          flat_advances_streak, g_div (16 or 32, default 32), margin (ticks, default 64); [read] w, w_settle, n_kicks, amp; [budget] min_hold, min_follow; [log] mode; [M] (parsed by steering).
          Every key is required except the defaults below and [follow]; no other key may appear. n_rep and z live only in [M].
 Rules  : T is a multiple of 64 (d = T/16, its half and g = T/g_div are whole ticks); w is a multiple of n_kicks + 1 (every kick time is a
          whole sample); |amp| <= 1. null_check true: the corners are equal (the declared, never-scored null self-check line). False:
          the primary coordinate strictly increases from a to b. A follow axis moves the secondary dial from its corner value toward +1
-         in FOLLOW_STEPS steps of 1/FOLLOW_STEPS of the axis; the corners and both ends of the follow path must lie in the box, which
+         in `follow.steps` steps (default FOLLOW_STEPS = 16) of 1/steps of the axis; the corners and both ends of the follow path must lie in the box, which
          holds only when the secondary coordinate of both corners is -1 (the plant's start). The BoxPoint built at the parse checks it.
 Viable : (34 + 3 N_min) n_rep (w + w_settle) <= the hello budget, N_min = min_hold, or with a follow axis max(min_hold, (min_follow + 1) S);
          and the line has as many dials as the plant. Checked after the hello, before any set (README, "Budget viability").
@@ -22,7 +22,7 @@ from compass import log, readers, steering
 from compass.tables import Refused
 from compass.wire.channel import BoxPoint
 
-FOLLOW_STEPS = 16       # declared convention, frozen with the line geometry: one follow step is 1/16 of the secondary axis
+FOLLOW_STEPS = 16       # the default J: one follow step is 1/16 of the secondary axis unless [follow] steps declares another
 RUN_ID = re.compile(r"[0-9a-f]{16}")
 
 
@@ -71,7 +71,7 @@ KEYS = {"line.T": _count(64), "line.a": _corner, "line.b": _corner, "line.primar
         "hold.flat_advances_streak": _flag, "hold.g_div": lambda v: type(v) is int and v in (16, 32), "hold.margin": _count(0), "read.w": _count(2), "read.w_settle": _count(1), "read.n_kicks": _count(1),
         "read.amp": lambda v: type(v) in (int, float) and math.isfinite(v) and abs(v) <= 1, "budget.min_hold": _count(10),
         "budget.min_follow": _count(2), "log.mode": lambda v: v in log.MODES}
-OPTIONAL = {"follow.dial": _count(0), "hold.prime": _count(0), "hold.target": lambda v: type(v) in (int, float) and math.isfinite(v),
+OPTIONAL = {"follow.dial": _count(0), "follow.steps": lambda v: type(v) is int and 1 <= v <= 1024, "hold.prime": _count(0), "hold.target": lambda v: type(v) in (int, float) and math.isfinite(v),
             "hold.tolerance": lambda v: type(v) in (int, float) and math.isfinite(v) and v > 0, "hold.direction": lambda v: type(v) is int and v in (-1, 1)}
 LEVEL = {"hold.target", "hold.tolerance", "hold.direction"}      # a level HOLD's words, declared together or not at all
 RAW_LOGS = {"one-stream-frames": ("io", "trace")}                # rows that are raw samples never ride in a log
@@ -111,6 +111,7 @@ def _related(flat, d):
              (flat["read.w"] % (flat["read.n_kicks"] + 1) == 0, "w must be a multiple of n_kicks + 1"),
              (len(a) == len(b) and p < len(a), "the corners must have the same length and include the primary dial"),
              (flat.get("follow.dial", 0) < len(a), "the follow dial must be a dial of the line"),
+             ("follow.steps" not in flat or "follow.dial" in flat, "follow.steps needs follow.dial"),
              ({True: a == b, False: a[p:p + 1] < b[p:p + 1]}[flat["line.null_check"]],
               "a null-check line has equal corners; any other line strictly increases the primary coordinate from a to b"))
     bad = [s for ok, s in rules if not ok]
@@ -120,7 +121,7 @@ def _related(flat, d):
 def _boxed(flat):
     axis = {True: "AXIS", False: "NONE"}["follow.dial" in flat]
     f = tuple(2.0 * (i == flat.get("follow.dial")) for i in range(len(flat["line.a"])))
-    J = {"AXIS": FOLLOW_STEPS, "NONE": 1}[axis]
+    J = {"AXIS": flat.get("follow.steps", FOLLOW_STEPS), "NONE": 1}[axis]
     try:
         BoxPoint(0, flat["line.T"], flat["line.a"], flat["line.b"], 0, J, f)
     except ValueError:

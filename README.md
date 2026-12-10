@@ -61,7 +61,7 @@ compass interpret /tmp/compass-out/0123456789abcdef.jsonl
 
 ## Settings
 
-A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`, `[read]`, `[budget]`, `[log]` and `[M]` (`compass/settings.py`). Every key is required except the ones with a default and `[follow] dial`, and no other key or table may appear. A file that breaks any rule is refused (`REFUSED_SETTINGS`, exit 3) with one sentence naming what is wrong; nothing in the parse raises.
+A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`, `[read]`, `[budget]`, `[log]` and `[M]` (`compass/settings.py`). Every key is required except the ones with a default, `[follow] dial` and `[follow] steps`, and no other key or table may appear. A file that breaks any rule is refused (`REFUSED_SETTINGS`, exit 3) with one sentence naming what is wrong; nothing in the parse raises.
 
 | key | type and rule | default |
 |---|---|---|
@@ -70,6 +70,7 @@ A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`
 | `line.primary` | int ≥ 0, a dial of the line; unless `null_check`, its coordinate strictly increases from `a` to `b` | none |
 | `line.null_check` | bool. True: the corners must be equal (see Null check) | `false` |
 | `follow.dial` | optional int ≥ 0, a dial of the line: the follow axis | absent |
+| `follow.steps` | optional int, 1 to 1024, needs `follow.dial`: J, the number of follow steps along the axis | `16` |
 | `find.scan_points` | must be 17 (fixed by the instrument) | none |
 | `hold.move` | int ≥ 1: ticks per HOLD move | none |
 | `hold.L` | int ≥ 1: the L-th consecutive streak step is `LOST` | none |
@@ -134,7 +135,7 @@ keeps = { reduce = "k", across_sensors = "k", across_reps = "k", class = "k" }
 discards = { reduce = "d", across_sensors = "d", across_reps = "d", class = "d" }
 ```
 
-`settings/shakedown/v5/howl.toml` is v2's `dhopf-d1.toml` with the escalation reading declared (`escalate = { level = 0.02, rows = 100 }`), `hold.margin = 64` and `flat_advances_streak = false`. `settings/shakedown/v6/howl.toml` is v5 with `w = 780` and no follow axis (the longest measure read the budget rule allows at n_rep 3). `settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. `settings/shakedown/v7/howl.toml` is the howl on frame rows: the kicked ring-down reader, the rms escalation row, a level HOLD primed at tick 640 that keeps -K inside -0.7 ± 0.25, and the steps log. `settings/shakedown/v8/howl.toml` is v7 with a wider band (-K inside -0.85 ± 0.4) and `L = 8`, after v7's first live run lost on four interval overlaps near the target. `settings/shakedown/v9/howl.toml` is v8 with `L = 16`, after a v8 run lost on eight overlaps at a band edge. `settings/shakedown/v10/howl.toml` is v9 with only its comments changed, for the code it runs under: an escalation under the prime re-enters below the tick that tipped, and an overlap holds the streak. `settings/nearness/howl-v10.toml` is the nearness declaration beside it (see Nearness readout); it is not a settings file. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
+`settings/shakedown/v5/howl.toml` is v2's `dhopf-d1.toml` with the escalation reading declared (`escalate = { level = 0.02, rows = 100 }`), `hold.margin = 64` and `flat_advances_streak = false`. `settings/shakedown/v6/howl.toml` is v5 with `w = 780` and no follow axis (the longest measure read the budget rule allows at n_rep 3). `settings/shakedown/v4/` (and the earlier `v1/`, `v2/` and `v3/`, never edited) holds the shakedown settings files, one per world class; v4 is v3 with `n_rep = 8` in the pitchfork, double Hopf and FHN files, so the shallow flank of a peak resolves. v3 declares `resolution = { confidence = 0.95 }` and `hold.g_div = 16`. `settings/shakedown/v7/howl.toml` is the howl on frame rows: the kicked ring-down reader, the rms escalation row, a level HOLD primed at tick 640 that keeps -K inside -0.7 ± 0.25, and the steps log. `settings/shakedown/v8/howl.toml` is v7 with a wider band (-K inside -0.85 ± 0.4) and `L = 8`, after v7's first live run lost on four interval overlaps near the target. `settings/shakedown/v9/howl.toml` is v8 with `L = 16`, after a v8 run lost on eight overlaps at a band edge. `settings/shakedown/v10/howl.toml` is v9 with only its comments changed, for the code it runs under: an escalation under the prime re-enters below the tick that tipped, and an overlap holds the streak. `settings/nearness/howl-v10.toml` is the nearness declaration beside it (see Nearness readout); it is not a settings file. `settings/shakedown/v12/howl.toml` is v10 with a follow axis on the howl's dial (`[follow] dial = 0, steps = 64`, so one follow step is 1/64 of the axis, about 0.7 degrees), `hold.S = 2` and `hold.margin = 32`; `settings/nearness/howl-v12.toml` is its nearness declaration, whose calibration was made at the first angle only. The files are: `at-drift.toml`, `at-ising.toml`, `at.toml`, `dhopf-d0.toml`, `dhopf-d1.toml`, `fhn.toml`, `null-fluct.toml`, `null-memory.toml`, `null-response.toml` and `pitchfork.toml`.
 
 ## Positions and the line
 
@@ -144,7 +145,7 @@ The instrument never sends a free dial vector. Every `set` is built from a `BoxP
 u = a + (tick / T) (b - a) + (j / J) f
 ```
 
-With no follow axis, J = 1 and f = 0. With a follow axis, J = 16 (`FOLLOW_STEPS`) and f is +2 on the follow dial and 0 elsewhere, so each follow step moves that dial 1/16 of its axis, from -1 toward +1. A `BoxPoint` whose corners or follow ends leave [-1, 1] cannot be built, so a value outside the box cannot be sent.
+With no follow axis, J = 1 and f = 0. With a follow axis, J = `follow.steps` (default 16, `FOLLOW_STEPS`) and f is +2 on the follow dial and 0 elsewhere, so each follow step moves that dial 1/J of its axis, from -1 toward +1. A `BoxPoint` whose corners or follow ends leave [-1, 1] cannot be built, so a value outside the box cannot be sent.
 
 FIND probes the ticks `0, d, ..., 16d` (d = T/16). OFFSET probes `d/2 + i d` for i = 0..15. HOLD probes `(c - g, c, c + g)` around its centre c (a level HOLD probes c alone), with g = T // g_div (`hold.g_div`, 32 unless declared; the v3 and v4 files declare 16, so g = d and a HOLD bracket is 2d wide).
 
@@ -350,13 +351,13 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/navigator.py` | the pure decision step and the one I/O loop | 188 | 350 |
 | `compass/readers.py` | the four readers, the escalation reading, the probe and the reply hash | 89 | 200 |
 | `compass/replay.py` | recompute a log's decisions, and the one record door | 62 | 100 |
-| `compass/settings.py` | the settings parse, run-id check and viability check | 112 | 150 |
+| `compass/settings.py` | the settings parse, run-id check and viability check | 113 | 150 |
 | `compass/steering.py` | the one door to the kernel, `M`, the cells and the level class | 107 | 120 |
 | `compass/tables.py` | the alphabet and every total table | 65 | 150 |
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **1035** | **2000** |
+| **compass total** | | **1036** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
@@ -364,7 +365,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `tools/nullshare.py` | the null check | 32 | 35 |
 | `tools/nearness.py` | the nearness readout | 79 | 140 |
 
-The tests total 1103 code lines, and `tests/mutants.toml` holds 104 mutant rows.
+The tests total 1118 code lines, and `tests/mutants.toml` holds 106 mutant rows.
 
 ## Status
 
