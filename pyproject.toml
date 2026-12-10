@@ -8,7 +8,7 @@ name = "criticality-compass"
 version = "0.5.1"
 description = "A small instrument that steers along a dial line using only a plant's sensor replies."
 requires-python = ">=3.11"
-dependencies = ["numpy>=2.0,<3"]   # the only third-party dependency
+dependencies = ["numpy>=2.0,<3", "scipy>=1.10,<2"]   # the only third-party dependencies (scipy: the kicked ring-down filter)
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"

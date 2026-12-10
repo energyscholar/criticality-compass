@@ -1,0 +1,70 @@
+# The kicked ring-down test fixture (a test fixture, not a shakedown file): a copy of settings/shakedown/v7/howl.toml, so the tests
+# need nothing outside tests/ and compass/.
+
+[line]
+T = 1024                  # declared convention: a multiple of 64
+a = [-1.0, -1.0]          # corner a, box coordinates: the primary dial at -1 (wire contract J4)
+b = [-1.0, 1.0]           # corner b: the primary dial at +1; the other dial at -1, the plant start
+primary = 1               # declared: the dial whose coordinate strictly increases with tick
+null_check = false        # a scored-shape line
+
+[find]
+scan_points = 17          # fixed by the instrument (unused: the prime skips FIND)
+
+[hold]
+move = 16                 # ticks per raise or lower (about 0.2 in K near 640-672 at the gate)
+L = 4                     # the L-th consecutive no-signal (or flat) step is LOST
+S = 4                     # unused: no follow axis
+flat_advances_streak = false # a flat step holds the streak
+margin = 64               # unused under a prime (a scan escalation enters HOLD this many ticks below the last quiet scan tick)
+prime = 640               # a gated tick (reader K gate: every 640 window read K 1.20-1.65 /s, never tipped): HOLD starts here, no FIND
+target = -0.7             # the declared damping, K = 0.7 /s: between the gate's 672 (K 0.72-1.16) and 704 (K 0.38) windows, about tick 688; the
+                          # dry fold's probes (-1.4, -0.5, -0.2) then call raise / stay / lower (m7's -0.9 would call -0.5 lower). Tuned on the ladder
+tolerance = 0.25          # the band half-width, in the reading's units (per-window K scatter at one tick is about +-0.2)
+direction = 1             # -K rises with tick (the gate: -1.4 at 640, -0.97 at 672, -0.38 at 704): below the band raises, above lowers
+
+[read]
+w = 4000                  # rows of 256 samples (21.3 s); a multiple of n_kicks + 1, so the kick gap is 400 rows (2.133 s), as at the gate
+w_settle = 562            # rows (3.0 s), as at the gate
+n_kicks = 9               # kicks at rows 400, 800, ..., 3600: the gate's nine kicks at its 400-row spacing, the first not at row 0
+amp = 1.0                 # the gate's kick [0, row, 1.0]
+
+[budget]
+min_hold = 10             # the fewest HOLD steps the budget must allow (the default)
+min_follow = 2            # the default
+
+[log]
+mode = "steps"            # raw frames never enter a log: io and trace are refused for frame rows
+
+[M]
+relation = "steering-path"
+direction = "dial-coordinate"
+provenance = "Steering"
+origin_ruling = "2026-11-15"
+across_sensors = "one-stream-frames"   # a row is one microphone's 256 consecutive samples
+across_reps = "mean"
+class = "interval-vs-zero"
+error = "replicate-se"
+drive = "all-actuators"
+n_rep = 2                 # measure reads per probe
+reduce = { kicked_ringdown = "ringdown-envelope-decay" }
+resolution = { z = 2.0 }
+selection = { find = "largest-min-abs-A" }
+kicked = { band = [6320.0, 6344.0], rate = 48000.0, order = 4, floor = 0.3, fit = [0.10, 0.80] }   # the mode band (Hz), samples/s, filter order, floor span (s), fit window (s)
+escalate = { level = 0.007, rows = 100, row = "rms" }   # a measure read tips when 100 consecutive rows (0.53 s) have rms above 0.007;
+                          # measured on the gate's raw frames: every quiet kicked read (640-704) rms median 0.0013-0.0014, max 0.0054, no row
+                          # above 0.006; the kicked read at 736 rms median 0.0093, a run of 2073 rows above 0.007
+
+[M.keeps]
+reduce = "-1/2 the LS slope of ln(kick-averaged band envelope power - its tail floor) over the fit window"
+across_sensors = "one microphone's samples, in row order, as one stream"
+across_reps = "the mean of the n_rep measure-read readings"
+class = "whether [a - z s, a + z s] lies above, below or across zero"
+escalate = "whether one measure read holds a run of rows consecutive rows whose rms is above level"
+
+[M.discards]
+reduce = "everything outside the mode band, the phase, the amplitude, and the decay beyond one rate"
+across_sensors = "nothing: there is one sensor"
+across_reps = "their order"
+class = "the size of a"
+escalate = "the run's length beyond rows, its level beyond the threshold, and every row outside the run"

@@ -1,9 +1,10 @@
-"""readers.py - the three readers, the probe and the reply hash.
+"""readers.py - the four readers, the probe and the reply hash.
 
 Reads  : one measure read's window y, as the wire returns it: w rows (samples) of m floats (sensors). Writes: nothing.
 Returns: a SLOWING reading, larger = slower, as one float. A window the reduction cannot fit gives a non-finite float; that is a
          value, and the kernel door in steering.py refuses it (it is never raised, guarded or replaced here).
-Each reader reduces every sensor's window first, then takes the mean across the m sensors ([M] across_sensors = "mean-after-reduce").
+Each reader reduces every sensor's window first, then takes the mean across the m sensors ([M] across_sensors = "mean-after-reduce"),
+except kicked_ringdown, whose rows are frames: each row is m consecutive raw samples of one microphone ("one-stream-frames").
 Drive  : each reader's measure read carries its own drive (`Reader.drive`): empty for fluct and memory; for response, a kick train
          in which every kick drives all k actuators at once at one declared amplitude (wire contract J12). Settle reads carry an
          empty drive for every reader: they only let the set settle and never steer.
@@ -13,10 +14,11 @@ standard error ([M] error = "replicate-se"). Blocks within one window are not us
 Implements the README sections "Readers" and "The probe". Mining source: the legacy readers (tag legacy-5c719ce), rewritten.
 """
 import hashlib, math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import numpy as np
+from scipy import signal
 
 from compass.tables import Refused
 
@@ -95,14 +97,42 @@ def response(y, n_kicks):
     return float(np.mean(-rate))
 
 
+# kicked_ringdown: the negative of the kicked ring-down damping K (1/s), on rows that are frames of one microphone's raw samples.
+#   1. the whole read, in row order, is band-passed (Butterworth, `order`, `band` Hz at `rate` samples/s, forward and back) and its
+#      Hilbert envelope power taken; 2. the mean over kicks of the power over [t_j, t_j + span) rows (span = the kick gap, derived);
+#   3. floor = the median of that mean's last `floor` s; K = -1/2 the least-squares slope of ln(mean - floor) over `fit` = [s0, s1) s.
+#   The reading is -K. An excess <= 0 in the fit span gives a log that is not finite, so a non-finite reading: refused at the door.
+# [M] reduce.kicked_ringdown = "ringdown-envelope-decay", across_sensors = "one-stream-frames", drive = "all-actuators"
+#   keeps    : declared per settings file (keeps.reduce)
+#   discards : declared per settings file (discards.reduce)
+def ringdown_k(x, kick_rows, span, band, rate, order, floor, fit):
+    """-K of frames x (rows of consecutive samples) kicked at `kick_rows`, each kick's segment `span` rows long."""
+    n, sos = x.shape[1], signal.butter(order, band, btype="band", fs=rate, output="sos")
+    e = np.abs(signal.hilbert(signal.sosfiltfilt(sos, x.ravel()))) ** 2
+    m = np.array([e[r * n:(r + span) * n] for r in kick_rows]).mean(0)
+    i0, i1 = int(fit[0] * rate), int(fit[1] * rate)
+    t = np.arange(i0, i1) / rate - (i0 + i1 - 1) / (2 * rate)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return float(0.5 * np.sum(t * np.log(m[i0:i1] - np.median(m[-int(floor * rate):]))) / np.sum(t * t))
+
+
+def kicked_ringdown(y, n_kicks, **words):
+    return ringdown_k(_sensors(y), kick_times(len(y), n_kicks), len(y) // (n_kicks + 1), **words)
+
+
 # tipped: the escalation reading. The plant has tipped (gone critical: a sustained run, not a slowing) when the window holds `rows`
-# consecutive rows whose mean across sensors is above `level`. Undeclared, level is +inf and no window tips.
-# [M] escalate = { level, rows }
+# consecutive rows whose row reading is above `level`. Undeclared, level is +inf and no window tips. The row reading is a declared
+# word, escalate.row: "mean" (the mean across sensors, the default) or "rms" (the root mean square of the row: for frame rows, whose
+# mean is near zero, the loudness of that frame).
+# [M] escalate = { level, rows, row }
 #   keeps    : declared per settings file (keeps.escalate)
 #   discards : declared per settings file (discards.escalate)
-def tipped(y, tip):
+ROWS = {"mean": lambda x: x.mean(axis=1), "rms": lambda x: np.sqrt(np.mean(x * x, axis=1))}
+
+
+def tipped(y, tip, row="mean"):
     level, rows = tip
-    above = np.concatenate([[0], (_sensors(y).mean(axis=1) > level).astype(int), [0]])
+    above = np.concatenate([[0], (ROWS[row](_sensors(y)) > level).astype(int), [0]])
     edges = np.flatnonzero(np.diff(above))
     return bool(np.max(edges[1::2] - edges[::2], initial=0) >= rows)
 
@@ -116,12 +146,36 @@ def _kick_train(w, n_kicks, amp, k):
     return [[a, tj, amp] for tj in kick_times(w, n_kicks) for a in range(k)]
 
 
+def _num(v):
+    return type(v) in (int, float) and math.isfinite(v)
+
+
+def _span(v):
+    return type(v) is list and len(v) == 2 and all(map(_num, v)) and 0 <= v[0] < v[1]
+
+
+def _always(words, samples):
+    return True
+
+
+def _k_fits(w, samples):
+    """The band lies below the Nyquist frequency, and the fit window and the floor span lie inside one kick segment of `samples`."""
+    return 0 < w["band"][0] and w["band"][1] < w["rate"] / 2 and max(w["fit"][1], w["floor"]) * w["rate"] <= samples
+
+
+# kicked_ringdown's numeric words, [M] kicked = { band, rate, order, floor, fit }: each a settings word, none with a default.
+K_WORDS = {"kicked.band": _span, "kicked.rate": lambda v: _num(v) and v > 0, "kicked.order": lambda v: type(v) is int and v >= 1,
+           "kicked.floor": lambda v: _num(v) and v > 0, "kicked.fit": _span}
+
+
 @dataclass(frozen=True)
 class Reader:
-    reduce: Callable     # (y, n_kicks) -> the slowing reading
+    reduce: Callable     # (y, n_kicks, **words) -> the slowing reading
     drive: Callable      # (w, n_kicks, amp, k) -> the measure read's kick list
     needs: int           # the actuators the hello must offer
     m: dict              # the [M] words this reader requires, exactly
+    words: dict = field(default_factory=dict)      # the reader's numeric [M] words and their tests; passed to reduce by short name
+    fits: Callable = _always                        # (words, samples per kick segment) -> whether the words fit the read
 
 
 # The other across-probe items' keeps/discards text (each carries its own, of at most 120 characters):
@@ -132,12 +186,14 @@ READERS = {
     "fluct": Reader(fluct, _undriven, 0, {"reduce.fluct": "variance"}),
     "memory": Reader(memory, _undriven, 0, {"reduce.memory": "lag1-autocorrelation"}),
     "response": Reader(response, _kick_train, 1, {"reduce.response": "negative-recovery-rate", "drive": "all-actuators"}),
+    "kicked_ringdown": Reader(kicked_ringdown, _kick_train, 1, {"reduce.kicked_ringdown": "ringdown-envelope-decay", "drive": "all-actuators",
+                              "across_sensors": "one-stream-frames", "escalate.row": "rms"}, K_WORDS, _k_fits),
 }
 
 
-def reading(name, y, n_kicks):
-    """The slowing reading of one measure read by the reader `name`."""
-    return READERS[name].reduce(y, n_kicks)
+def reading(name, y, n_kicks, words=()):
+    """The slowing reading of one measure read by the reader `name`, with its declared numeric words ((short name, value) pairs)."""
+    return READERS[name].reduce(y, n_kicks, **dict(words))
 
 
 def admit(name, hello):

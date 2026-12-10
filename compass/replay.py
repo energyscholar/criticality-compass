@@ -72,7 +72,7 @@ def _fold(recs, head):
         probes, at = _probes(vs, at, len(navigator.ticks(st)), m.n_rep)
         if probes is None:
             return Mismatch(k, "readings")
-        cells = navigator.cells_of(st.key[0], m, probes)
+        cells = navigator.cells_of(st.key[0], m, probes, s.reference)
         state, action = navigator.decide(st, cells)
         made = json.loads(json.dumps([k, st.key[0], cells.code, state.said, st.c, st.j]))
         diff = [f for f, a, b in zip(FIELDS, made, row) if a != b]

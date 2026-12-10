@@ -51,6 +51,7 @@ class Settings:
     m: steering.M
     block: dict          # the parsed file, for the log header
     margin: int = 64     # HOLD after an escalation in a scan starts this many ticks below the last quiet scan tick
+    reference: tuple | None = None      # a level HOLD's (prime or None, target, tolerance, direction); None: the peak HOLD
 
 
 def _count(lo):
@@ -70,7 +71,10 @@ KEYS = {"line.T": _count(64), "line.a": _corner, "line.b": _corner, "line.primar
         "hold.flat_advances_streak": _flag, "hold.g_div": lambda v: type(v) is int and v in (16, 32), "hold.margin": _count(0), "read.w": _count(2), "read.w_settle": _count(1), "read.n_kicks": _count(1),
         "read.amp": lambda v: type(v) in (int, float) and math.isfinite(v) and abs(v) <= 1, "budget.min_hold": _count(10),
         "budget.min_follow": _count(2), "log.mode": lambda v: v in log.MODES}
-OPTIONAL = {"follow.dial": _count(0)}
+OPTIONAL = {"follow.dial": _count(0), "hold.prime": _count(0), "hold.target": lambda v: type(v) in (int, float) and math.isfinite(v),
+            "hold.tolerance": lambda v: type(v) in (int, float) and math.isfinite(v) and v > 0, "hold.direction": lambda v: type(v) is int and v in (-1, 1)}
+LEVEL = {"hold.target", "hold.tolerance", "hold.direction"}      # a level HOLD's words, declared together or not at all
+RAW_LOGS = {"one-stream-frames": ("io", "trace")}                # rows that are raw samples never ride in a log
 DEFAULTS = {"line.null_check": False, "hold.flat_advances_streak": True, "hold.g_div": 32, "hold.margin": 64, "budget.min_hold": 10, "budget.min_follow": 2, "log.mode": "steps"}
 
 
@@ -95,9 +99,15 @@ def _typed(d):
     return _refused(f"settings keys missing, undeclared or ill-typed: {bad + sorted(tops)}") if bad or tops else flat
 
 
-def _related(flat):
+def _related(flat, d):
     a, b, p = [float(x) for x in flat["line.a"]], [float(x) for x in flat["line.b"]], flat["line.primary"]
+    rows = {True: d.get("M"), False: {}}[type(d.get("M")) is dict].get("across_sensors")
     rules = ((flat["line.T"] % 64 == 0, "T must be a multiple of 64"),
+             (LEVEL & flat.keys() in (set(), LEVEL) and ("hold.prime" not in flat or LEVEL <= flat.keys()),
+              "hold.target, hold.tolerance and hold.direction are declared together, and hold.prime only with them"),
+             (flat.get("hold.prime", 0) <= flat["line.T"] and not (LEVEL & flat.keys() and flat["line.null_check"]),
+              "hold.prime is a tick of the line, and a null-check line has no level HOLD"),
+             (flat["log.mode"] not in RAW_LOGS.get(rows, ()), "rows of raw samples are logged in quiet or steps mode only"),
              (flat["read.w"] % (flat["read.n_kicks"] + 1) == 0, "w must be a multiple of n_kicks + 1"),
              (len(a) == len(b) and p < len(a), "the corners must have the same length and include the primary dial"),
              (flat.get("follow.dial", 0) < len(a), "the follow dial must be a dial of the line"),
@@ -119,15 +129,16 @@ def _boxed(flat):
 
 
 def _settings(flat, d):
+    reference = {True: tuple(flat.get(k) for k in ("hold.prime", "hold.target", "hold.tolerance", "hold.direction")), False: None}[LEVEL <= flat.keys()]
     return _then(steering.parse_m(d.get("M")), lambda m: Settings(
         flat["line.T"], flat["line.a"], flat["line.b"], flat["line.primary"], flat["line.null_check"], flat["axis"], flat["J"], flat["f"],
         flat["hold.move"], flat["hold.L"], flat["hold.S"], flat["hold.flat_advances_streak"], flat["read.w"], flat["read.w_settle"],
-        flat["read.n_kicks"], float(flat["read.amp"]), flat["budget.min_hold"], flat["budget.min_follow"], flat["log.mode"], flat["hold.g_div"], m, d, flat["hold.margin"]))
+        flat["read.n_kicks"], float(flat["read.amp"]), flat["budget.min_hold"], flat["budget.min_follow"], flat["log.mode"], flat["hold.g_div"], m, d, flat["hold.margin"], reference))
 
 
 def build(d):
     """The Settings for a parsed settings table, or a Refused value."""
-    return _then(_then(_then(_typed(d), _related), _boxed), lambda flat: _settings(flat, d))
+    return _then(_then(_then(_typed(d), lambda flat: _related(flat, d)), _boxed), lambda flat: _settings(flat, d))
 
 
 def parse(text):
@@ -147,8 +158,11 @@ def run_id(text):
 def ready(s, hello):
     """The reader, when these settings can run on this plant: the dial count matches, the budget is viable and the reader is served."""
     n_min = {"NONE": s.min_hold, "AXIS": max(s.min_hold, (s.min_follow + 1) * s.S)}[s.axis]
-    cost = (34 + 3 * n_min) * s.m.n_rep * (s.w + s.w_settle)
+    prime = (s.reference or (None,))[0]      # a level HOLD reads one probe per step, and a prime skips the scan
+    cost = {False: 34 + 3 * n_min, True: 17 * (prime is None) + n_min}[s.reference is not None] * s.m.n_rep * (s.w + s.w_settle)
+    words = dict(s.m.words)
     rules = ((hello.dials == len(s.a), f"the line has {len(s.a)} dials and the plant {hello.dials}"),
+             (readers.READERS[s.m.reader].fits(words, s.w // (s.n_kicks + 1) * hello.sensors), f"the reader's words {words} do not fit one kick segment"),
              (cost <= hello.budget, f"the run needs {cost} samples for {n_min} steps and the plant offers {hello.budget}"))
     bad = [sentence for ok, sentence in rules if not ok]
     return _refused("; ".join(bad)) if bad else readers.admit(s.m.reader, hello)

@@ -41,6 +41,8 @@ class M:
     n_rep: int
     texts: tuple
     tip: tuple = (math.inf, 1)      # (level, rows) of the escalation reading; an undeclared level is +inf, so no window ever tips
+    row: str = "mean"               # the escalation's row reading, escalate.row (readers.ROWS)
+    words: tuple = ()               # the reader's numeric words, ((short name, value), ...)
 
 
 @dataclass(frozen=True)
@@ -88,14 +90,16 @@ def _rules(reader, res):
     """The exact key set of [M] for this reader and its one resolution key, each key with its test."""
     rules = {k: _is(v) for k, v in WORDS.items()}
     rules.update({k: _is(v) for k, v in reader.m.items()})
+    rules.update(reader.words)
     rules.update({res: RESOLUTION.get(res, _positive), "n_rep": _count})
     rules.update({f"{side}.{item}": _text for side in ("keeps", "discards") for item in TEXTED})
     return rules
 
 
 def _escalate(flat):
-    """The escalation group's rules when any of its keys is declared (then all four are required), else none."""
-    return {True: ESCALATE, False: {}}[bool(ESCALATE.keys() & flat.keys())]
+    """The escalation group's rules when any of its keys is declared (then all four are required, and escalate.row may be), else none."""
+    row = {k: lambda v: v in readers.ROWS for k in {"escalate.row"} & flat.keys()}
+    return {True: {**ESCALATE, **row}, False: {}}[bool(ESCALATE.keys() & flat.keys())]
 
 
 def _flat(d, pre=""):
@@ -115,7 +119,8 @@ def parse_m(table):
     res = [p for p in flat if p.startswith("resolution.")]
     if len(res) != 1:
         return Refused("REFUSED_SETTINGS", "[M] must declare exactly one of resolution.z, resolution.confidence")
-    rules = {**_rules(readers.READERS[names[0]], res[0]), **_escalate(flat)}
+    reader = readers.READERS[names[0]]
+    rules = {**_escalate(flat), **_rules(reader, res[0])}      # a reader's own escalate.row word, when it has one, wins
     extra, missing = sorted(set(flat) - set(rules)), sorted(set(rules) - set(flat))
     wrong = sorted(p for p in set(rules) & set(flat) if not rules[p](flat[p]))
     if extra or missing or wrong:
@@ -124,7 +129,9 @@ def parse_m(table):
         return Refused("REFUSED_SETTINGS", f"[M] resolution.confidence needs n_rep - 1 in 1..{len(T95)}")
     z = T95.get(flat["n_rep"] - 1) if res[0] == "resolution.confidence" else float(flat[res[0]])
     texts = tuple(sorted((p, flat[p]) for p in flat if p.split(".")[0] in ("keeps", "discards")))
-    return M(names[0], z, flat["n_rep"], texts, (float(flat.get("escalate.level", math.inf)), flat.get("escalate.rows", 1)))
+    words = tuple((k.split(".", 1)[1], flat[k]) for k in sorted(reader.words))
+    return M(names[0], z, flat["n_rep"], texts, (float(flat.get("escalate.level", math.inf)), flat.get("escalate.rows", 1)),
+             flat.get("escalate.row", "mean"), words)
 
 
 def _class(a, s, z):
@@ -156,6 +163,26 @@ def _cells(m, probes, code):
     v = np.array([p.v for p in probes], dtype=float)
     e = np.array([p.e for p in probes], dtype=float)
     return DOOR[type(kernel.admitted(np.concatenate([v, e])))](m, v, e, code)
+
+
+# A level HOLD's one probe against its declared target: A over LEVEL_RELATION (node 0 the probe, node 1 the target) is v - target in
+# component 0 and e in component 1 (the target carries no error). The interval [A - z e, A + z e] against [-tolerance, tolerance]:
+# above, below, inside, or overlap (it crosses a band edge). e >= 0, so no other combination is reachable. A non-finite v or e is
+# refused at the door: NOT_EVALUATED.
+LEVEL_RELATION = kernel.declare(2, [(0, 1)], [kernel.Provenance.STEERING])
+LEVEL_CLASS = {(True, False, False): "above", (False, True, False): "below", (False, False, True): "inside", (False, False, False): "overlap"}
+
+
+def _level(m, field, tolerance):
+    gap, e = kernel.A(field, LEVEL_RELATION).spatial[:, 0]
+    lo, hi = gap - m.z * e, gap + m.z * e
+    return Cells(LEVEL_CLASS[(bool(lo > tolerance), bool(hi < -tolerance), bool(-tolerance <= lo and hi <= tolerance))], (float(gap),), (), R)
+
+
+def level(m, probe, target, tolerance):
+    """The level class of one probe against the declared target and tolerance, through the kernel door."""
+    field = kernel.admitted([[probe.v, target], [probe.e, 0.0]])
+    return {kernel.NodeField: lambda: _level(m, field, tolerance), kernel.Refused: lambda: Cells(NOT_EVALUATED, (), (), R)}[type(field)]()
 
 
 def triple(m, probes):

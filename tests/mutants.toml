@@ -289,8 +289,8 @@ tests = ["tests/test_navigator.py"]
 [[mutant]]
 name = "settle-read-steers"    # N6: the settle read's samples enter the reading
 file = "compass/navigator.py"
-old = "readers.reading(s.m.reader, measure.y, s.n_kicks)"
-new = "readers.reading(s.m.reader, settle.y + measure.y, s.n_kicks)"
+old = "readers.reading(s.m.reader, measure.y, s.n_kicks, s.m.words)"
+new = "readers.reading(s.m.reader, settle.y + measure.y, s.n_kicks, s.m.words)"
 tests = ["tests/test_navigator.py"]
 
 [[mutant]]
@@ -534,22 +534,22 @@ tests = ["tests/test_readers.py"]
 [[mutant]]
 name = "tip-any-sensor"          # RD7: one sensor alone tips the read
 file = "compass/readers.py"
-old = "_sensors(y).mean(axis=1) > level"
-new = "_sensors(y).max(axis=1) > level"
+old = "\"mean\": lambda x: x.mean(axis=1)"
+new = "\"mean\": lambda x: x.max(axis=1)"
 tests = ["tests/test_readers.py"]
 
 [[mutant]]
 name = "escalate-undeclarable"          # S6: a declared escalation group is refused
 file = "compass/steering.py"
-old = "return {True: ESCALATE, False: {}}"
+old = "return {True: {**ESCALATE, **row}, False: {}}"
 new = "return {True: {}, False: {}}"
 tests = ["tests/test_steering.py"]
 
 [[mutant]]
 name = "escalate-rows-ignored"          # S6: the declared rows is dropped
 file = "compass/steering.py"
-old = "flat.get(\"escalate.rows\", 1)))"
-new = "1))"
+old = "flat.get(\"escalate.rows\", 1)),"
+new = "1),"
 tests = ["tests/test_steering.py"]
 
 [[mutant]]
@@ -562,8 +562,8 @@ tests = ["tests/test_tables.py", "tests/test_navigator.py"]
 [[mutant]]
 name = "below-no-step"          # N20, N21: HOLD measured from the tipped tick, not the last quiet one
 file = "compass/navigator.py"
-old = "c = top - r.d - r.margin"
-new = "c = top - r.margin"
+old = "c, g = top - r.d - r.margin,"
+new = "c, g = top - r.margin,"
 tests = ["tests/test_navigator.py"]
 
 [[mutant]]
@@ -583,8 +583,8 @@ tests = ["tests/test_navigator.py"]
 [[mutant]]
 name = "rescan-stays"          # N20, N21: an escalation in HOLD does not re-find
 file = "compass/navigator.py"
-old = "\"rescan\": lambda state, nxt, effect, said: (dataclasses.replace(state, key=nxt,"
-new = "\"rescan\": lambda state, nxt, effect, said: (dataclasses.replace(state, key=state.key,"
+old = "True: (nxt, state.c)"
+new = "True: (state.key, state.c)"
 tests = ["tests/test_navigator.py"]
 
 [[mutant]]
@@ -614,3 +614,87 @@ file = "compass/interpret.py"
 old = "stopped at a probe where the plant tipped"
 new = "stopped at a probe"
 tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "k-sign"          # KR1: the reading is +K, not -K
+file = "compass/readers.py"
+old = "return float(0.5 * np.sum("
+new = "return float(-0.5 * np.sum("
+tests = ["tests/test_kicked.py"]
+
+[[mutant]]
+name = "k-no-floor"          # KR1, KR2: the tail floor is not subtracted (a steady tone reads a finite K)
+file = "compass/readers.py"
+old = "np.log(m[i0:i1] - np.median(m[-int(floor * rate):]))"
+new = "np.log(m[i0:i1])"
+tests = ["tests/test_kicked.py"]
+
+[[mutant]]
+name = "k-uncentred"          # KR1: the fit's time axis is not centred (the slope becomes the intercept's hostage)
+file = "compass/readers.py"
+old = "t = np.arange(i0, i1) / rate - (i0 + i1 - 1) / (2 * rate)"
+new = "t = np.arange(i0, i1) / rate"
+tests = ["tests/test_kicked.py"]
+
+[[mutant]]
+name = "k-rms-row-is-mean"          # KR5: the rms escalation row reads the row mean
+file = "compass/readers.py"
+old = "\"rms\": lambda x: np.sqrt(np.mean(x * x, axis=1))"
+new = "\"rms\": lambda x: x.mean(axis=1)"
+tests = ["tests/test_kicked.py"]
+
+[[mutant]]
+name = "k-fits-always"          # KR3: words that do not fit one kick segment are admitted
+file = "compass/readers.py"
+old = "K_WORDS, _k_fits)"
+new = "K_WORDS)"
+tests = ["tests/test_kicked.py"]
+
+[[mutant]]
+name = "frames-logged"          # KR4: frame rows may ride in an io or trace log
+file = "compass/settings.py"
+old = "RAW_LOGS = {\"one-stream-frames\": (\"io\", \"trace\")}"
+new = "RAW_LOGS = {}"
+tests = ["tests/test_kicked.py"]
+
+[[mutant]]
+name = "level-crossings-swapped"          # LH2, LH3, LH5: the declared direction is read backwards
+file = "compass/navigator.py"
+old = "LEVEL_CROSSINGS = {-1: (\"above\", \"below\"), 1: (\"below\", \"above\")}"
+new = "LEVEL_CROSSINGS = {1: (\"above\", \"below\"), -1: (\"below\", \"above\")}"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-rescan-from-zero"          # LH4: a HOLD escalation under a prime rescans from tick 0
+file = "compass/navigator.py"
+old = "key, c = {True: (nxt, state.c), False: (tables.hold(0, 0), prime)}[prime is None]"
+new = "key, c = (nxt, state.c)"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-overlap-stays"          # LH3: an interval across the band edge is called inside
+file = "compass/steering.py"
+old = "(False, False, False): \"overlap\"}"
+new = "(False, False, False): \"inside\"}"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-triple"          # LH3, LH5: a level HOLD reads the peak triple
+file = "compass/navigator.py"
+old = "True: [state.c]}[r.reference is not None]"
+new = "True: [state.c - r.g, state.c, state.c + r.g]}[r.reference is not None]"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "replies-kept"          # LH5: the channel keeps every reply once logged
+file = "compass/navigator.py"
+old = "    run.channel.exchanges[:-1] = [(q, None) for q, _ in run.channel.exchanges[:-1]]\n"
+new = ""
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-prime-off-line"          # LH1: a prime beyond T is admitted
+file = "compass/settings.py"
+old = "(flat.get(\"hold.prime\", 0) <= flat[\"line.T\"] and"
+new = "(True and"
+tests = ["tests/test_level_hold.py"]

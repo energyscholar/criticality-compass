@@ -7,7 +7,8 @@ Types  : every reply is one of Hello, Ok, Reading(y, spent), BudgetRefused, Malf
 Phases : the channel is a state machine over (phase, request kind), a total table (`ACT`). After a budget refusal nothing but `bye` goes on the wire;
          after a zero-byte close nothing does (no `bye`: the transport is lost); after a malformed reply only `bye` is written, unanswered.
 Hash   : the J3 reply hash is sha256 over the exact bytes of every reply line, newline included, in order; `reply_sha256()` returns it.
-Record  : `exchanges` lists every (request, reply) pair that reached the wire, for the io and trace logs.
+Record  : `exchanges` lists every (request, reply) pair that reached the wire, for the io and trace logs. The navigator drops a reply's
+         bytes once it is logged (all but the last exchange keep their request only), so a session never holds its replies.
 The transport command is spawned by `Channel.spawn(argv)` from the argv the CLI gives; this module never logs or stores it.
 """
 import hashlib, json, math, subprocess

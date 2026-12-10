@@ -33,6 +33,7 @@ class Rules:
     J: int
     table: dict
     margin: int = 64
+    reference: tuple | None = None      # a level HOLD's (prime, target, tolerance, direction); None: the peak HOLD
 
 
 @dataclass(frozen=True)
@@ -50,14 +51,16 @@ class State:
 def start(s):
     """The FIND state for these settings."""
     table = tables.phase_table(s.L, s.S, s.flat_advances, s.axis)
-    return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table, s.margin), ("FIND",))
+    prime = (s.reference or (None,))[0]
+    key = {True: ("FIND",), False: tables.hold(0, 0)}[prime is None]
+    return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table, s.margin, s.reference), key, c=prime)
 
 
 def ticks(state):
     """The ticks of the probes the state reads next: the scan, the offset scan or the HOLD triple."""
     r = state.rules
     return {"FIND": lambda: [i * r.d for i in range(17)], "OFFSET": lambda: [r.d // 2 + i * r.d for i in range(16)],
-            "HOLD": lambda: [state.c - r.g, state.c, state.c + r.g]}[state.key[0]]()
+            "HOLD": lambda: {False: [state.c - r.g, state.c, state.c + r.g], True: [state.c]}[r.reference is not None]}[state.key[0]]()
 
 
 def _pairs(cells, phase):
@@ -83,13 +86,28 @@ def _below(state, nxt, cells):
     """HOLD `margin` ticks below the last quiet scan tick (one scan step below the tipped probe); the onset lies in (quiet, tipped]."""
     r = state.rules
     top = ticks(state)[cells.code["tipped"]]
-    c = top - r.d - r.margin
+    c, g = top - r.d - r.margin, r.g * (r.reference is None)
     return {True: (dataclasses.replace(state, key=nxt, c=c, lo=top - r.d, hi=top, said="escalation"), "go"),
-            False: (dataclasses.replace(state, said="escalation"), "BOX_EDGE")}[0 <= c - r.g and c + r.g <= r.T]
+            False: (dataclasses.replace(state, said="escalation"), "BOX_EDGE")}[0 <= c - g and c + g <= r.T]
+
+
+# A level scan (a reference declared, no prime): each probe's level class (steering.level); exactly one candidate, an in-band run of
+# probes or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; none or several is `none`.
+LEVEL_CROSSINGS = {-1: ("above", "below"), 1: ("below", "above")}      # direction: the reading's sign of change with tick
+
+
+def _level_found(state, cells):
+    t, k = ticks(state), cells.code
+    runs = list(zip([x for x, a, b in zip(t, (None, *k), k) if a != "inside" == b], [x for x, a, b in zip(t, k, (*k[1:], None)) if a == "inside" != b]))
+    cands = runs + [(x, y) for x, y, a, b in zip(t, t[1:], k, k[1:]) if (a, b) == LEVEL_CROSSINGS[state.rules.reference[3]]]
+    return {True: lambda: ("bracket", cands[0]), False: lambda: ("none", None)}[len(cands) == 1]()
+
+
+LEVEL_SCAN = {**SCAN, tuple: _level_found}
 
 
 def _scan(state, cells):
-    event, span = SCAN[type(cells.code)](state, cells)
+    event, span = {False: SCAN, True: LEVEL_SCAN}[state.rules.reference is not None][type(cells.code)](state, cells)
     effect, nxt = state.rules.table[(state.key, event)]
     held = {"enter-hold": lambda: (dataclasses.replace(state, key=nxt, c=sum(span) // 2, lo=span[0], hi=span[1], said=event), "go"),
             "scan-offset": lambda: (dataclasses.replace(state, key=nxt, said=event), "go"), "end": lambda: (dataclasses.replace(state, said=event), nxt),
@@ -100,8 +118,9 @@ def _scan(state, cells):
 def _moved(state, nxt, effect, said):
     r = state.rules
     c2 = state.c + MOVE[effect] * r.move
-    inside = 0 <= c2 - r.g and c2 + r.g <= r.T
-    return {True: (dataclasses.replace(state, key=nxt, c=c2, lo=c2 - r.g, hi=c2 + r.g, said=said), "go"),
+    lo, hi, g = {False: (c2 - r.g, c2 + r.g, r.g), True: (None, None, 0)}[r.reference is not None]
+    inside = 0 <= c2 - g and c2 + g <= r.T
+    return {True: (dataclasses.replace(state, key=nxt, c=c2, lo=lo, hi=hi, said=said), "go"),
             False: (dataclasses.replace(state, said=said), "BOX_EDGE")}[inside]
 
 
@@ -111,14 +130,25 @@ def _followed(state, nxt, effect, said):
             False: (dataclasses.replace(state, said=said), "LINE_END")}[j2 <= state.rules.J]
 
 
-EFFECT = {"keep": _moved, "move+": _moved, "move-": _moved, "follow": _followed,
-          "rescan": lambda state, nxt, effect, said: (dataclasses.replace(state, key=nxt, said=said), "go"),
+def _rescan(state, nxt, effect, said):
+    """An escalation in HOLD: a new FIND, or, with a declared prime, HOLD again at the prime (never a scan up through the onset)."""
+    prime = (state.rules.reference or (None,))[0]
+    key, c = {True: (nxt, state.c), False: (tables.hold(0, 0), prime)}[prime is None]
+    return dataclasses.replace(state, key=key, c=c, said=said), "go"
+
+
+EFFECT = {"keep": _moved, "move+": _moved, "move-": _moved, "follow": _followed, "rescan": _rescan,
           "end": lambda state, nxt, effect, said: (dataclasses.replace(state, said=said), nxt)}
 HOLD_EVENT = {tuple: tables.CALL_MAP.__getitem__, str: tables.CALL_MAP.__getitem__, dict: lambda code: "escalation"}
 
 
+# A level HOLD's calls: the level class of its one probe against the target; `before` the target in the declared direction raises.
+LEVEL_EVENTS = {sign: {**HOLD_EVENT, str: {"inside": "stay", "overlap": "no-signal", tables.NOT_EVALUATED: "no-signal", before: "raise",
+                                           after: "lower"}.__getitem__} for sign, (before, after) in LEVEL_CROSSINGS.items()}
+
+
 def _hold(state, cells):
-    call = HOLD_EVENT[type(cells.code)](cells.code)
+    call = {None: HOLD_EVENT, **LEVEL_EVENTS}[(state.rules.reference or (None,))[-1]][type(cells.code)](cells.code)
     effect, nxt = state.rules.table[(state.key, call)]
     return EFFECT[effect](state, nxt, effect, call)
 
@@ -166,11 +196,14 @@ class _Run:
 
 
 def _drain(run):
-    """Log every exchange the channel put on the wire since the last call (a write-only bye has no reply line)."""
+    """Log every exchange the channel put on the wire since the last call (a write-only bye has no reply line), then drop the reply
+    bytes of every logged exchange but the last (whose reply the read hash takes): a session never holds its replies, which may be raw
+    samples. The request lines stay."""
     for q, a in run.channel.exchanges[run.seen:]:
         run.log.Q(q)
         if a is not None:
             run.log.A(a)
+    run.channel.exchanges[:-1] = [(q, None) for q, _ in run.channel.exchanges[:-1]]
     run.seen = len(run.channel.exchanges)
 
 
@@ -200,8 +233,8 @@ def _probe(run, tick):
         settle, h = _read(run, s.w_settle, ())
         run.log.R(run.spent, tick, rep, None, h)
         measure, h = _read(run, s.w, drive)
-        tip = readers.tipped(measure.y, s.m.tip)
-        vs.append({True: TIPPED, False: readers.reading(s.m.reader, measure.y, s.n_kicks)}[tip])
+        tip = readers.tipped(measure.y, s.m.tip, s.m.row)
+        vs.append({True: TIPPED, False: readers.reading(s.m.reader, measure.y, s.n_kicks, s.m.words)}[tip])
         run.log.R(run.spent, tick, rep, vs[-1], h)
         if tip:
             return TIPPED
@@ -211,10 +244,20 @@ def _probe(run, tick):
 CELLS = {"FIND": steering.path, "OFFSET": steering.path, "HOLD": steering.triple}
 
 
-def cells_of(phase, m, probes):
-    """The cells of a decision's probes; a decision whose last probe TIPPED has the code {"tipped": its index} and no kernel values."""
+def _level_path(m, probes, reference):
+    got = [steering.level(m, p, *reference[1:3]) for p in probes]
+    return steering.Cells(tuple(c.code for c in got), tuple(x for c in got for x in c.a), (), steering.R)
+
+
+LEVEL_CELLS = {"FIND": _level_path, "OFFSET": _level_path, "HOLD": lambda m, probes, ref: steering.level(m, probes[0], *ref[1:3])}
+
+
+def cells_of(phase, m, probes, reference=None):
+    """The cells of a decision's probes; a decision whose last probe TIPPED has the code {"tipped": its index} and no kernel values.
+    Under a level reference each probe is classed against the target (steering.level) instead of the path or triple."""
     return {True: lambda: steering.Cells({"tipped": len(probes) - 1}, (), (), steering.R),
-            False: lambda: CELLS[phase](m, probes)}[probes[-1] is TIPPED]()
+            False: {False: lambda: CELLS[phase](m, probes), True: lambda: LEVEL_CELLS[phase](m, probes, reference)}[reference is not None]
+            }[probes[-1] is TIPPED]()
 
 
 def _until_tipped(run, ts):
@@ -237,7 +280,7 @@ def _loop(run):
         if st.key[0] != phase:
             phase = st.key[0]
             run.log.P(phase, run.steps)
-        cells = cells_of(phase, run.s.m, _until_tipped(run, ticks(st)))
+        cells = cells_of(phase, run.s.m, _until_tipped(run, ticks(st)), run.s.reference)
         run.state, action = decide(st, cells)
         run.log.S(run.steps, phase, cells.code, run.state.said, st.c, st.j)
         run.log.K(run.steps, cells.a, cells.b)
