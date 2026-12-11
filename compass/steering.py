@@ -90,15 +90,18 @@ def _rules(reader, res):
     """The exact key set of [M] for this reader and its one resolution key, each key with its test."""
     rules = {k: _is(v) for k, v in WORDS.items()}
     rules.update({k: _is(v) for k, v in reader.m.items()})
+    rules.update(reader.choose)
     rules.update(reader.words)
     rules.update({res: RESOLUTION.get(res, _positive), "n_rep": _count})
     rules.update({f"{side}.{item}": _text for side in ("keeps", "discards") for item in TEXTED})
     return rules
 
 
-def _escalate(flat):
-    """The escalation group's rules when any of its keys is declared (then all four are required, and escalate.row may be), else none."""
-    row = {k: lambda v: v in readers.ROWS for k in {"escalate.row"} & flat.keys()}
+def _escalate(flat, reader):
+    """The escalation group's rules when any of its keys is declared (then all four are required, and escalate.row may be), else none.
+    escalate.row must name a row reading whose needs are among the reader's word short names."""
+    short = {k.split(".", 1)[1] for k in reader.words}
+    row = {k: lambda v: v in readers.ROWS and readers.ROWS[v].needs <= short for k in {"escalate.row"} & flat.keys()}
     return {True: {**ESCALATE, **row}, False: {}}[bool(ESCALATE.keys() & flat.keys())]
 
 
@@ -120,7 +123,7 @@ def parse_m(table):
     if len(res) != 1:
         return Refused("REFUSED_SETTINGS", "[M] must declare exactly one of resolution.z, resolution.confidence")
     reader = readers.READERS[names[0]]
-    rules = {**_escalate(flat), **_rules(reader, res[0])}      # a reader's own escalate.row word, when it has one, wins
+    rules = {**_escalate(flat, reader), **_rules(reader, res[0])}      # a reader's own escalate.row word, when it has one, wins
     extra, missing = sorted(set(flat) - set(rules)), sorted(set(rules) - set(flat))
     wrong = sorted(p for p in set(rules) & set(flat) if not rules[p](flat[p]))
     if extra or missing or wrong:

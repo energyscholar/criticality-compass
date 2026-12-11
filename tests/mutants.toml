@@ -782,3 +782,24 @@ file = "compass/readers.py"
 old = "KP_WORDS, _kp_fits)"
 new = "KP_WORDS)"
 tests = ["tests/test_kicked_peak.py"]
+
+[[mutant]]
+name = "band-mask-dropped"          # TB1, TB3b, TB4: the band-limited row reading keeps every bin
+file = "compass/readers.py"
+old = "keep = (f >= band[0]) & (f <= band[1])"
+new = "keep = f >= 0"
+tests = ["tests/test_tip_band.py"]
+
+[[mutant]]
+name = "band-mask-inverted"          # TB1, TB3, TB3b, TB4: the band is removed instead of kept
+file = "compass/readers.py"
+old = "np.fft.rfft(s) * keep"
+new = "np.fft.rfft(s) * ~keep"
+tests = ["tests/test_tip_band.py"]
+
+[[mutant]]
+name = "band-is-full-search"          # TB1, TB3b: the band is the whole search range, not the width about the read's peak
+file = "compass/readers.py"
+old = "band_rows(x, peak_band(x, w[\"search\"], w[\"width\"], w[\"rate\"]), w[\"rate\"])"
+new = "band_rows(x, w[\"search\"], w[\"rate\"])"
+tests = ["tests/test_tip_band.py"]

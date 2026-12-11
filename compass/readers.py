@@ -15,8 +15,8 @@ standard error ([M] error = "replicate-se"). Blocks within one window are not us
 Implements the README sections "Readers" and "The probe". Mining source: the legacy readers (tag legacy-5c719ce), rewritten.
 """
 import hashlib, math
-from dataclasses import dataclass, field
-from typing import Callable
+from dataclasses import dataclass, field, replace
+from typing import Callable, NamedTuple
 
 import numpy as np
 from scipy import signal
@@ -145,19 +145,40 @@ def kicked_peak(y, n_kicks, search, width, rate, order, floor, fit):
     return ringdown_k(x, kick_times(len(y), n_kicks), len(y) // (n_kicks + 1), peak_band(x, search, width, rate), rate, order, floor, fit)
 
 
+def band_rows(x, band, rate):
+    """The rms of each row of frames x after the whole read, in row order, is band-limited to `band` Hz (inclusive): every rfft bin
+    of the read's own rfftfreq grid outside the band set to zero, and the irfft back to the read's length."""
+    s = np.asarray(x, dtype=float).ravel()
+    f = np.fft.rfftfreq(len(s), 1 / rate)
+    keep = (f >= band[0]) & (f <= band[1])
+    return np.sqrt(np.mean(np.fft.irfft(np.fft.rfft(s) * keep, len(s)).reshape(np.shape(x)) ** 2, axis=1))
+
+
 # tipped: the escalation reading. The plant has tipped (gone critical: a sustained run, not a slowing) when the window holds `rows`
 # consecutive rows whose row reading is above `level`. Undeclared, level is +inf and no window tips. The row reading is a declared
-# word, escalate.row: "mean" (the mean across sensors, the default) or "rms" (the root mean square of the row: for frame rows, whose
-# mean is near zero, the loudness of that frame).
+# word, escalate.row: "mean" (the mean across sensors, the default), "rms" (the root mean square of the row: for frame rows, whose
+# mean is near zero, the loudness of that frame), or "peak-band-rms": the rms of each row of the read band-limited to the reader's
+# own band (the `width` Hz about the read's largest peak inside `search`), so a broadband event outside that band does not count.
+# Each row reading is (function(x, words), needs): needs are the reader word short names it reads; the settings refuse a row
+# reading whose needs the reader's words do not meet.
 # [M] escalate = { level, rows, row }
 #   keeps    : declared per settings file (keeps.escalate)
 #   discards : declared per settings file (discards.escalate)
-ROWS = {"mean": lambda x: x.mean(axis=1), "rms": lambda x: np.sqrt(np.mean(x * x, axis=1))}
+class Row(NamedTuple):
+    function: Callable      # (x, words) -> one reading per row
+    needs: frozenset        # the reader word short names the function reads
 
 
-def tipped(y, tip, row="mean"):
+# "mean" and "rms" read the row alone (they need no word and ignore words).
+ROWS = {**{name: Row(lambda x, w, f=f: f(x), frozenset())
+           for name, f in {"mean": lambda x: x.mean(axis=1), "rms": lambda x: np.sqrt(np.mean(x * x, axis=1))}.items()},
+        "peak-band-rms": Row(lambda x, w: band_rows(x, peak_band(x, w["search"], w["width"], w["rate"]), w["rate"]),
+                             frozenset({"search", "width", "rate"}))}
+
+
+def tipped(y, tip, row="mean", words=()):
     level, rows = tip
-    above = np.concatenate([[0], (ROWS[row](_sensors(y)) > level).astype(int), [0]])
+    above = np.concatenate([[0], (ROWS[row].function(_sensors(y), dict(words)) > level).astype(int), [0]])
     edges = np.flatnonzero(np.diff(above))
     return bool(np.max(edges[1::2] - edges[::2], initial=0) >= rows)
 
@@ -213,6 +234,7 @@ class Reader:
     m: dict              # the [M] words this reader requires, exactly
     words: dict = field(default_factory=dict)      # the reader's numeric [M] words and their tests; passed to reduce by short name
     fits: Callable = _always                        # (words, samples per kick segment) -> whether the words fit the read
+    choose: dict = field(default_factory=dict)      # [M] words the settings file chooses among, with their tests; never passed to reduce
 
 
 # The other across-probe items' keeps/discards text (each carries its own, of at most 120 characters):
@@ -226,8 +248,10 @@ READERS = {
     "kicked_ringdown": Reader(kicked_ringdown, _kick_train, 1, {"reduce.kicked_ringdown": "ringdown-envelope-decay", "drive": "all-actuators",
                               "across_sensors": "one-stream-frames", "escalate.row": "rms"}, K_WORDS, _k_fits),
     "kicked_peak": Reader(kicked_peak, _kick_train, 1, {"reduce.kicked_peak": "ringdown-envelope-decay-at-peak", "drive": "all-actuators",
-                          "across_sensors": "one-stream-frames", "escalate.row": "rms"}, KP_WORDS, _kp_fits),
+                          "across_sensors": "one-stream-frames"}, KP_WORDS, _kp_fits),
 }
+# kicked_peak's escalation row reading is chosen by the settings file: "rms" (the frame's loudness) or "peak-band-rms" (its band's).
+READERS["kicked_peak"] = replace(READERS["kicked_peak"], choose={"escalate.row": lambda v: v in {"rms", "peak-band-rms"}})
 
 
 def reading(name, y, n_kicks, words=()):

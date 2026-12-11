@@ -245,7 +245,7 @@ def _probe(run, tick):
         settle, h = _read(run, s.w_settle, ())
         run.log.R(run.spent, tick, rep, None, h)
         measure, h = _read(run, s.w, drive)
-        tip = readers.tipped(measure.y, s.m.tip, s.m.row)
+        tip = readers.tipped(measure.y, s.m.tip, s.m.row, dict(s.m.words))
         vs.append({True: TIPPED, False: readers.reading(s.m.reader, measure.y, s.n_kicks, s.m.words)}[tip])
         run.log.R(run.spent, tick, rep, vs[-1], h)
         if tip:

@@ -1,0 +1,90 @@
+# The howl: one dial line (dial 1, the loop gain), the kicked ring-down reader on raw frames, and a level HOLD at a declared damping.
+# Shakedown settings, version 16: v15 with the escalation reading band-limited to the reader's own band (escalate.row =
+# "peak-band-rms"): a read tips when the rms of its rows, in the kicked.width band about the read's own peak, stays above level for
+# rows rows. One broadband event (a door, a voice, a knock) is outside that band and no longer tips. Level, rows and every other
+# word unchanged.
+# Version 15 was v14 with the stored band replaced by a peak search over the room's comb. The reader is kicked_peak:
+# each read's band is the kicked.width = 24 Hz about that read's own largest spectral peak inside kicked.search = [6000, 7000] Hz, so
+# the band is measured from the read, not stored. This retires v14's stored-geometry debt: the room's ringing peaks sit on a comb about
+# 24.4 Hz apart and the live mode moves between teeth; the band now follows it.
+# Version 14 was v13 with the reader band re-centred on the mode measured on 2026-12-11 (6460 Hz), kicked.band = [6448, 6472] Hz: a
+# stored geometry that covered one tooth.
+# Version 13 was v12 with no hold.prime and no [follow] table, every other word unchanged. With no prime, FIND runs:
+# the run starts with the 17-point level scan, finds the onset on the present geometry and enters HOLD from what it read; nothing in
+# this file encodes where the onset was last time. With no [follow] the axis is NONE: HOLD holds one level and never follows.
+# b_cal was set at theta = 22.5 degrees, at an earlier geometry of the room; the reader band is now measured per read.
+# S = 2 is kept from v12; it is unused: there is no follow axis.
+# Version 12 was v10 with a follow axis on dial 0 (steps = 64) and margin = 32. Version 10 was v9 with only its comments changed;
+# version 9 was v8 with L = 16; version 8 was v7 with a wider level band (tolerance 0.4, target -0.85) and L = 8; version 7 put the
+# howl on frame rows (one microphone, 256 consecutive raw samples per row, the reader kicked_ringdown, a level HOLD primed at a tick,
+# the steps log).
+# A version that has run is never edited; the next version is a new directory. The line, T and scan_points are frozen at v1.
+
+[line]
+T = 1024                  # declared convention: a multiple of 64
+a = [-1.0, -1.0]          # corner a, box coordinates: the primary dial at -1 (wire contract J4)
+b = [-1.0, 1.0]           # corner b: the primary dial at +1; the other dial at -1, the plant start
+primary = 1               # declared: the dial whose coordinate strictly increases with tick
+null_check = false        # a scored-shape line
+
+[find]
+scan_points = 17          # fixed by the instrument. FIND runs: the 17-point level scan
+
+[hold]
+move = 16                 # ticks per raise or lower (about 0.2 in K near 640-672 at the gate)
+L = 16                    # the L-th consecutive no-signal step is LOST (kept from v9: no data supports a return to 8)
+S = 2                     # kept from v12; unused: no follow axis
+flat_advances_streak = false # a flat step, and so an overlap (the interval across a band edge), holds the streak
+margin = 32               # the re-entry offset after a tip in HOLD (every level HOLD): HOLD re-enters this many ticks below the tick
+                          # that tipped (BOX_EDGE below 0); and the scan-entry offset: enter-below puts c = tipped - 64 - margin.
+                          # It sets where HOLD enters, not where it sits: the level calls move it freely
+target = -0.85            # the declared damping, K = 0.85 /s: v7's run read 688 at -0.98 (mean of 8) and 672 at -1.32; the dry fold's probes
+                          # (-1.4, -0.5, -0.2) call raise / stay / lower. Tuned on the ladder
+tolerance = 0.4           # the band half-width, in the reading's units: [-1.25, -0.45]; a probe's interval at n_rep 2 is about 0.6 wide
+direction = 1             # -K rises with tick (the gate: -1.4 at 640, -0.97 at 672, -0.38 at 704): below the band raises, above lowers
+
+[read]
+w = 4000                  # rows of 256 samples (21.3 s); a multiple of n_kicks + 1, so the kick gap is 400 rows (2.133 s), as at the gate
+w_settle = 562            # rows (3.0 s), as at the gate
+n_kicks = 9               # kicks at rows 400, 800, ..., 3600: the gate's nine kicks at its 400-row spacing, the first not at row 0
+amp = 1.0                 # the gate's kick [0, row, 1.0]
+
+[budget]
+min_hold = 10             # the fewest HOLD steps the budget must allow (the default)
+min_follow = 2            # the default
+
+[log]
+mode = "steps"            # raw frames never enter a log: io and trace are refused for frame rows
+
+[M]
+relation = "steering-path"
+direction = "dial-coordinate"
+provenance = "Steering"
+origin_ruling = "2026-11-15"
+across_sensors = "one-stream-frames"   # a row is one microphone's 256 consecutive samples
+across_reps = "mean"
+class = "interval-vs-zero"
+error = "replicate-se"
+drive = "all-actuators"
+n_rep = 2                 # measure reads per probe
+reduce = { kicked_peak = "ringdown-envelope-decay-at-peak" }
+resolution = { z = 2.0 }
+selection = { find = "largest-min-abs-A" }
+kicked = { search = [6000.0, 7000.0], width = 24.0, rate = 48000.0, order = 4, floor = 0.3, fit = [0.10, 0.80] }   # the peak search range (Hz),
+                          # the band width about the peak (Hz), samples/s, filter order, floor span (s), fit window (s)
+escalate = { level = 0.007, rows = 100, row = "peak-band-rms" }   # a measure read tips when 100 consecutive rows (0.53 s) have rms
+                          # above 0.007 in the band about the read's own peak (the reader's search and width): the mode's loudness, not the room's
+
+[M.keeps]
+reduce = "the frequency of the read's largest peak inside the search range; -K = 1/2 the LS slope of ln(band envelope - floor)"
+across_sensors = "one microphone's samples, in row order, as one stream"
+across_reps = "the mean of the n_rep measure-read readings"
+class = "whether [a - z s, a + z s] lies above, below or across zero"
+escalate = "whether one measure read holds rows consecutive rows whose rms, in the band about the read's own peak, is above level"
+
+[M.discards]
+reduce = "everything outside the band about that peak, the phase, the amplitude, and the decay beyond one rate"
+across_sensors = "nothing: there is one sensor"
+across_reps = "their order"
+class = "the size of a"
+escalate = "everything outside that band, the run's length beyond rows, its level beyond the threshold, every row outside the run"
