@@ -1,0 +1,84 @@
+# The video-feedback loop (camera watching its own screen): one dial line (dial 1, the loop gain g), the response reader on the
+# uniform-mode amplitude a_n (one sensor), and a level HOLD primed at a declared recovery rate below the loop's onset.
+# Video settings, version 1. Every number below is sized from one calibration ladder taken through the plant connector on the
+# current rig geometry: rungs g/g_c = 0.80, 0.85, 0.90, 0.95, 1.05 at the read shape below, 6 replicates each (1.05: 5, the session
+# reached its wall clock), each a settle read then a kicked measure read; g_c = 0.65000851040189 from the staircase pair of the same
+# calibration (stable between the two staircases).
+# Ladder means of the response reading (SE over replicates): 0.80 -0.1591 (0.0338), 0.85 -0.1004 (0.0095), 0.90 -0.04549 (0.00711),
+# 0.95 -0.04575 (0.00591), 1.05 -0.1658 (0.0311). The reading rises with g up to 0.90, is flat from 0.90 to 0.95, and FALLS above the
+# onset (the uniform mode sits on a tanh-saturated branch there), so a reading alone cannot tell 1.05 from 0.80. The branch is told
+# apart by amplitude: the escalation reading below refuses it.
+# A version that has run is never edited; the next version is a new directory.
+
+[line]
+T = 1024                  # declared convention: a multiple of 64; tick c is g/g_c = 0.60 + 0.5 c / T (the plant's affine dial 1)
+a = [-1.0, -1.0]          # corner a, box coordinates: dial 1 at -1 (g = 0.60 g_c); dial 0 (beta) stays at -1, beta = 0
+b = [-1.0, 1.0]           # corner b: dial 1 at +1 (g = 1.10 g_c); dial 0 at -1, the plant start
+primary = 1               # declared: the dial whose coordinate strictly increases with tick
+null_check = false        # a scored-shape line
+
+[find]
+scan_points = 17          # fixed by the instrument (unused: the prime skips FIND, which would scan up through the onset)
+
+[hold]
+move = 16                 # ticks per raise or lower (0.0078 g/g_c); the band below spans ~112 ticks on the ladder's 0.85-0.90 slope
+                          # (0.0549 in reading per 102.4 ticks), so a move is well inside one band width
+L = 16                    # the L-th consecutive no-signal step is LOST: the reading is flat over 0.90-0.95 (about 100 ticks), where
+                          # probes sit on or across the band; 16 steps leave room to cross that plateau
+S = 4                     # unused: no follow axis
+flat_advances_streak = false # an overlap (a probe's interval across a band edge) holds the no-signal streak; it does not walk to LOST
+margin = 128              # re-entry after an escalation: 128 ticks (0.0625 g/g_c) below the tick that tipped. The onset is tick ~819
+                          # (g/g_c = 1.0); the 0.95 rung (tick ~717) was quiet (|a_n| max 0.103), so a tip near 819 re-enters near 691
+prime = 614               # g/g_c = 0.8998, the target's tick (0.90 is tick 614.4; a prime is an integer): HOLD starts here, no FIND
+target = -0.04549         # the ladder's mean reading at 0.90 g_c (-0.04548832513848377, n 6): phi = exp(target) = 0.9555 per row
+tolerance = 0.03          # band [-0.07549, -0.01549]. >= z SE at 0.90 (2 x 0.00711 = 0.0142) plus a 0.01 margin, and >= half the
+                          # 0.85-0.95 gap ((-0.04575 + 0.10037) / 2 = 0.0273). 0.85 (-0.1004) and 0.80 (-0.1591) read below it;
+                          # 0.95 (-0.0457) reads inside it (the plateau), so the band alone does not keep HOLD below 0.95
+direction = 1             # the reading rises with tick below the onset (0.80 -> 0.85 -> 0.90): below the band raises, above lowers
+
+[read]
+w = 300                   # rows (one row = one lock-step camera frame, t_step median 0.172 s, p95 0.2005 s): 51.8 s per measure read
+w_settle = 50             # rows before each measure read, as in the ladder
+n_kicks = 2               # kicks at rows 100 and 200: kick gap 100 rows >= 5 / (-log 0.95) = 97.5 rows (the slowest sub-onset decay)
+amp = 1.0                 # the plant's kick: 1.0 -> 4 DN for one row (chip 1)
+
+[budget]
+min_hold = 12             # HOLD steps a session must allow: the plant's budget B = (17 x 0 + 12) x n_rep x (w + w_settle) = 25200 rows
+                          # (~73 min at 0.1727 s/row measured in the ladder); B runs out before the wall, so a full session ends HORIZON
+min_follow = 2            # the default
+
+[log]
+mode = "steps"            # raw frames never enter a log
+
+[M]
+relation = "steering-path"
+direction = "dial-coordinate"
+provenance = "Steering"
+origin_ruling = "2026-11-15"
+across_sensors = "mean-after-reduce"   # fixed for response; m = 1, so the mean is the one sensor's reading
+across_reps = "mean"
+class = "interval-vs-zero"
+error = "replicate-se"
+drive = "all-actuators"
+n_rep = 6                 # measure reads per probe, as in the ladder (replicate SD at 0.90: 0.0174, so SE 0.0071)
+reduce = { response = "negative-recovery-rate" }
+resolution = { z = 2.0 }
+selection = { find = "largest-min-abs-A" }
+escalate = { level = 0.15, rows = 50, row = "rms" }   # a measure read tips when 50 consecutive rows have |a_n| above 0.15 (m = 1:
+                          # rms = |a_n|). Ladder, per row: sub-onset |a_n| max 0.0233 / 0.0315 / 0.0515 / 0.1027 at 0.80/0.85/0.90/0.95,
+                          # no row above 0.12 and none above 0.15; at 1.05 |a_n| median 0.2159, min run of 1900 rows above 0.15.
+                          # 0.15 sits between 0.1027 and 0.2159 (their geometric mean is 0.149)
+
+[M.keeps]
+reduce = "the log of the least-squares decay factor of the kick-triggered average, baseline removed"
+across_sensors = "the mean over sensors of each sensor's reduced reading"
+across_reps = "the mean of the n_rep measure-read readings"
+class = "whether [a - z s, a + z s] lies above, below or across zero"
+escalate = "whether one measure read holds a run of rows consecutive rows whose |a_n| is above level"
+
+[M.discards]
+reduce = "the response amplitude and sign, the baseline level, and the shape beyond one decay factor"
+across_sensors = "which sensor gave which"
+across_reps = "their order"
+class = "the size of a"
+escalate = "the run's length beyond rows, its level beyond the threshold, and every row outside the run"
