@@ -21,7 +21,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from compass import readers, replay, settings, steering
 
-RATE = {"kicked_ringdown": lambda v: -v}      # the reader's decay rate K (1/s) from its reading (the reading is -K)
+RATE = {"kicked_ringdown": lambda v: -v, "kicked_peak": lambda v: -v}      # the reader's decay rate K (1/s) from its reading (-K)
 READ = {"x": math.nan, "t": math.nan}         # a non-finite and a tipped measure read: no K
 SETTLE = {"z": math.nan}                      # a settle read: not a measure read, dropped from the step
 HEAD = "nearness C (a declared report; not the kernel's class projection C)"

@@ -1,10 +1,11 @@
-"""readers.py - the four readers, the probe and the reply hash.
+"""readers.py - the five readers, the probe and the reply hash.
 
 Reads  : one measure read's window y, as the wire returns it: w rows (samples) of m floats (sensors). Writes: nothing.
 Returns: a SLOWING reading, larger = slower, as one float. A window the reduction cannot fit gives a non-finite float; that is a
          value, and the kernel door in steering.py refuses it (it is never raised, guarded or replaced here).
 Each reader reduces every sensor's window first, then takes the mean across the m sensors ([M] across_sensors = "mean-after-reduce"),
-except kicked_ringdown, whose rows are frames: each row is m consecutive raw samples of one microphone ("one-stream-frames").
+except kicked_ringdown and kicked_peak, whose rows are frames: each row is m consecutive raw samples of one microphone
+("one-stream-frames").
 Drive  : each reader's measure read carries its own drive (`Reader.drive`): empty for fluct and memory; for response, a kick train
          in which every kick drives all k actuators at once at one declared amplitude (wire contract J12). Settle reads carry an
          empty drive for every reader: they only let the set settle and never steer.
@@ -120,6 +121,30 @@ def kicked_ringdown(y, n_kicks, **words):
     return ringdown_k(_sensors(y), kick_times(len(y), n_kicks), len(y) // (n_kicks + 1), **words)
 
 
+def peak_band(x, search, width, rate):
+    """[c - width/2, c + width/2] Hz, c the frequency of the largest Hann-windowed rfft power of the whole read inside `search` (inclusive)."""
+    s = np.asarray(x, dtype=float).ravel()
+    p, f = np.abs(np.fft.rfft(s * np.hanning(len(s)))) ** 2, np.fft.rfftfreq(len(s), 1 / rate)
+    inside = (f >= search[0]) & (f <= search[1])
+    c = float(f[inside][np.argmax(p[inside])])
+    return [c - width / 2, c + width / 2]
+
+
+# kicked_peak: kicked_ringdown's -K, with the band measured from each read instead of stored. Rows are frames, as for kicked_ringdown.
+#   0. the band is the `width` Hz about the read's own largest spectral peak inside `search` (peak_band: the Hann-windowed rfft power
+#      of the whole read, in row order; no state is carried between reads);
+#   1. the whole read, in row order, is band-passed (Butterworth, `order`, that band, at `rate` samples/s, forward and back) and its
+#      Hilbert envelope power taken; 2. the mean over kicks of the power over [t_j, t_j + span) rows (span = the kick gap, derived);
+#   3. floor = the median of that mean's last `floor` s; K = -1/2 the least-squares slope of ln(mean - floor) over `fit` = [s0, s1) s.
+#   The reading is -K. An excess <= 0 in the fit span gives a log that is not finite, so a non-finite reading: refused at the door.
+# [M] reduce.kicked_peak = "ringdown-envelope-decay-at-peak", across_sensors = "one-stream-frames", drive = "all-actuators"
+#   keeps    : declared per settings file (keeps.reduce)
+#   discards : declared per settings file (discards.reduce)
+def kicked_peak(y, n_kicks, search, width, rate, order, floor, fit):
+    x = _sensors(y)
+    return ringdown_k(x, kick_times(len(y), n_kicks), len(y) // (n_kicks + 1), peak_band(x, search, width, rate), rate, order, floor, fit)
+
+
 # tipped: the escalation reading. The plant has tipped (gone critical: a sustained run, not a slowing) when the window holds `rows`
 # consecutive rows whose row reading is above `level`. Undeclared, level is +inf and no window tips. The row reading is a declared
 # word, escalate.row: "mean" (the mean across sensors, the default) or "rms" (the root mean square of the row: for frame rows, whose
@@ -168,6 +193,18 @@ K_WORDS = {"kicked.band": _span, "kicked.rate": lambda v: _num(v) and v > 0, "ki
            "kicked.floor": lambda v: _num(v) and v > 0, "kicked.fit": _span}
 
 
+def _kp_fits(w, samples):
+    """The search range and the band about any peak in it lie inside (0, Nyquist), the width is less than the search span, and the
+    fit window and the floor span lie inside one kick segment of `samples`."""
+    lo, hi, half, nyq = w["search"][0], w["search"][1], w["width"] / 2, w["rate"] / 2
+    return 0 < lo - half and lo < hi < nyq and 0 < w["width"] < hi - lo and hi + half < nyq and max(w["fit"][1], w["floor"]) * w["rate"] <= samples
+
+
+# kicked_peak's numeric words, [M] kicked = { search, width, rate, order, floor, fit }: each a settings word, none with a default.
+KP_WORDS = {"kicked.search": _span, "kicked.width": lambda v: _num(v) and v > 0,
+            **{k: K_WORDS[k] for k in ("kicked.rate", "kicked.order", "kicked.floor", "kicked.fit")}}
+
+
 @dataclass(frozen=True)
 class Reader:
     reduce: Callable     # (y, n_kicks, **words) -> the slowing reading
@@ -188,6 +225,8 @@ READERS = {
     "response": Reader(response, _kick_train, 1, {"reduce.response": "negative-recovery-rate", "drive": "all-actuators"}),
     "kicked_ringdown": Reader(kicked_ringdown, _kick_train, 1, {"reduce.kicked_ringdown": "ringdown-envelope-decay", "drive": "all-actuators",
                               "across_sensors": "one-stream-frames", "escalate.row": "rms"}, K_WORDS, _k_fits),
+    "kicked_peak": Reader(kicked_peak, _kick_train, 1, {"reduce.kicked_peak": "ringdown-envelope-decay-at-peak", "drive": "all-actuators",
+                          "across_sensors": "one-stream-frames", "escalate.row": "rms"}, KP_WORDS, _kp_fits),
 }
 
 

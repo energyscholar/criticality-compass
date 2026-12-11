@@ -1,0 +1,27 @@
+# The nearness declaration for the howl (settings/shakedown/v15/howl.toml): a report beside the settings, read by
+# tools/nearness.py and by nothing that steers. It is not in [M] because the [M] key set is exact; the readout changes no steering word.
+# reader and W are always declared; t0, b_cal and sigma_b are declared together or not at all (without them C is NOT EVALUATED).
+# CAVEAT: t0, b_cal and sigma_b were calibrated at theta = 22.5 degrees only. Once a follow step moves theta, C is reported with that
+# caveat, and the edge's pooled fit spans several angles.
+# CAVEAT (v13, v14, v15): b_cal and sigma_b are the 12-09 calibration (kgate-2358), taken at the room's old geometry. The geometry has
+# changed since, so on v13, v14 and v15 runs C is recorded only: it is not comparable with C from runs at the old geometry.
+
+reader = "kicked_peak"        # the reader this declaration is for; a log read by another reader prints C NOT EVALUATED
+W = 24                       # the edge fit pools the last W finite reads (24: the size of the gate block the calibration came from)
+
+t0 = -551.4                  # the zero-feedback dial position, in ticks. Provenance: the plant dial map r = 0.70 + 1.30 t / 1024, so
+                             # r = 0 at t = -0.70 * 1024 / 1.30 = -551.38; Origin declaration 2026-12-10
+b_cal = 0.013971             # the measured slope magnitude, 1/s per tick: K falls by b_cal per tick toward the edge
+sigma_b = 0.001629           # its standard error. Provenance: the centred least-squares fit of K against tick over the 24 measure
+                             # reads of the kicked gate block kgate-2358, 2026-12-09 (12 at tick 640, 12 at 672; slope -0.013971,
+                             # error 0.001629, edge 742.6)
+
+[keeps]
+C = "x / (x + y), x = tick - t0, y = K / b_cal: the step's own K against a straight (mean-field) K = b_cal (t_edge - t) near the edge"
+slowing = "1 / (1 - C) = 1 + x / y: the decay time at zero feedback over the step's decay time, on the same line"
+edge = "the zero of a least-squares line of K against tick over the last W finite reads"
+
+[discards]
+C = "curvature of K(t): linear (mean-field) K near the edge; off by about 2x at 0.43 C; the drift of the slope since the calibration"
+slowing = "the same: it is C's transform, valid only where the line is"
+edge = "drift within the window (the pooled fit does not follow the room), and every read older than the last W"

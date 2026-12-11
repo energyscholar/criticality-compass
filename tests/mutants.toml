@@ -761,3 +761,24 @@ file = "compass/settings.py"
 old = "\"follow.steps\" not in flat or \"follow.dial\" in flat"
 new = "True"
 tests = ["tests/test_navigator.py"]
+
+[[mutant]]
+name = "peak-search-ignored"          # KP1: the peak is the largest over every frequency, not inside the search range
+file = "compass/readers.py"
+old = "c = float(f[inside][np.argmax(p[inside])])"
+new = "c = float(f[np.argmax(p)])"
+tests = ["tests/test_kicked_peak.py"]
+
+[[mutant]]
+name = "peak-width-not-halved"          # KP1: the band is width either side of the peak, not width/2
+file = "compass/readers.py"
+old = "return [c - width / 2, c + width / 2]"
+new = "return [c - width, c + width]"
+tests = ["tests/test_kicked_peak.py"]
+
+[[mutant]]
+name = "peak-fits-always"          # KP4: kicked_peak words that do not fit are admitted
+file = "compass/readers.py"
+old = "KP_WORDS, _kp_fits)"
+new = "KP_WORDS)"
+tests = ["tests/test_kicked_peak.py"]
