@@ -1,8 +1,10 @@
-"""Level-HOLD tests LH1-LH12: a declared reference (prime, target, tolerance, direction) in [hold] makes HOLD read one probe per step
+"""Level-HOLD tests LH1-LH16: a declared reference (prime, target, tolerance, direction) in [hold] makes HOLD read one probe per step
 and class it against target +- tolerance (steering.level). On the navigator test fixture (the fluct reader), with probes made by hand
-(LH1-LH4, LH7-LH12) and through a recording channel whose plant answers a reading that rises with tick (LH5, LH6).
-LH4, LH7, LH8: an escalation under a prime re-enters HOLD margin ticks below the tick that tipped. LH3, LH9-LH12: an overlap is "flat",
-which under flat_advances_streak = false holds the no-signal streak and breaks the stay run, and under the default true is a no-signal.
+(LH1-LH4, LH7-LH16) and through a recording channel whose plant answers a reading that rises with tick (LH5, LH6).
+LH4, LH7, LH8, LH13, LH14: an escalation in a level HOLD, primed or not, re-enters HOLD margin ticks below the tick that tipped.
+LH15, LH16: a level scan drops the probes it could not evaluate; no candidate with such a probe says refused (CANT_TELL).
+LH3, LH9-LH12: an overlap is "flat", which under flat_advances_streak = false holds the no-signal streak and breaks the stay run, and
+under the default true is a no-signal.
 """
 import dataclasses, io, json, math, pathlib, sys, tomllib
 
@@ -124,6 +126,45 @@ def lh12():
     return [t for _, t in fold(level(True), [OVERLAP] * 4)] == ["go"] * 3 + ["LOST"]
 
 
+def entered(s):
+    """The HOLD state a level scan with no prime enters when its 14th probe tips: c = 832 - 64 - margin = 704, (lo, hi] = (768, 832]."""
+    return navigator.decide(navigator.start(s), navigator.cells_of("FIND", s.m, [MISSING] * 13 + [navigator.TIPPED], s.reference))[0]
+
+
+def lh13():
+    # LH4 with no prime: a tip in HOLD entered by a tipped scan HOLDs again margin (64) ticks below the tick that tipped, never a
+    # rescan from tick 0 (a scan takes most of a session's probes); the reported bracket is (the re-entry, the tipped tick)
+    s = settings.build(declaration())
+    st = navigator.decide(entered(s), navigator.cells_of("HOLD", s.m, [ABOVE], s.reference))[0]
+    nxt, t = navigator.decide(st, navigator.cells_of("HOLD", s.m, [navigator.TIPPED], s.reference))
+    return (st.c, t, nxt.key, nxt.c, nxt.lo, nxt.hi, nxt.said) == (720, "go", tables.hold(0, 0), 656, 656, 720, "escalation")
+
+
+def lh14():
+    # LH7 with no prime: two tips descend twice from the scan's entry: 704 tips, HOLD at 640; 640 tips, HOLD at 576
+    s = settings.build(declaration())
+    got = fold(s, [navigator.TIPPED, INSIDE, navigator.TIPPED], entered(s))
+    return [(st.c, t, st.said) for st, t in got] == [(640, "go", "escalation"), (640, "go", "stay"), (576, "go", "escalation")]
+
+
+def lh15():
+    # a level scan that resolved no candidate and read a probe it could not evaluate says refused and ends CANT_TELL, not NO_ONSET
+    # (which says every edge was resolved); a scan with every probe evaluated and no candidate still ends NO_ONSET
+    s = settings.build(declaration())
+    got = [navigator.decide(navigator.start(s), navigator.cells_of("FIND", s.m, probes, s.reference)) for probes in
+           ([MISSING] * 17, [MISSING] * 8 + [BELOW] * 9, [INSIDE, ABOVE, INSIDE] + [BELOW] * 14)]
+    return [(t, st.said) for st, t in got] == [("CANT_TELL", "refused"), ("CANT_TELL", "refused"), ("NO_ONSET", "none")]
+
+
+def lh16():
+    # the level scan drops the probes it could not evaluate before forming candidates: a crossing across a blind probe is a bracket
+    # spanning it (direction -1: above then below), and an in-band run split by a blind probe is one run
+    s = settings.build(declaration())
+    got = [navigator.decide(navigator.start(s), navigator.cells_of("FIND", s.m, probes, s.reference)) for probes in
+           ([MISSING] * 12 + [ABOVE, MISSING] + [BELOW] * 3, [ABOVE] * 7 + [INSIDE, MISSING, INSIDE] + [BELOW] * 7)]
+    return [(t, st.said, st.c, st.lo, st.hi) for st, t in got] == [("go", "bracket", 832, 768, 896), ("go", "bracket", 512, 448, 576)]
+
+
 class Rising:
     """Scripted replies: a fluct window whose variance is 0.5 + 0.5 u (u the dial coordinate, -1 .. 1): the reading rises with tick."""
 
@@ -180,7 +221,8 @@ def lh6():
 
 bad = 0
 for name, check in (("LH1", lh1), ("LH2", lh2), ("LH3", lh3), ("LH4", lh4), ("LH5", lh5), ("LH6", lh6), ("LH7", lh7), ("LH8", lh8),
-                    ("LH9", lh9), ("LH10", lh10), ("LH11", lh11), ("LH12", lh12)):
+                    ("LH9", lh9), ("LH10", lh10), ("LH11", lh11), ("LH12", lh12), ("LH13", lh13), ("LH14", lh14),
+                    ("LH15", lh15), ("LH16", lh16)):
     ok = check()
     print(("ok " if ok else "FAIL ") + name)
     bad += not ok

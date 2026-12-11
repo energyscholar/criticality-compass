@@ -77,7 +77,8 @@ CALL_MAP = table(CALL, CALL_KEYS)
 # probe tipped: the plant went critical; the scan stops at that probe, and the onset lies between the scan tick below it and it). The offset scan is the last scan: its `wide` span, like a bracket, enters HOLD at its midpoint.
 # HOLD events are the calls, UNREACHABLE and escalation. Effects: keep, move+ / move- (by `move` ticks), follow (one follow step on the
 # second dial, HOLD resumes at the same centre), scan-offset, enter-hold, enter-below (HOLD `margin` ticks below the last quiet
-# scan tick), rescan (an escalation in HOLD is counted and answered by a new FIND from tick 0, at the same follow index), end.
+# scan tick), rescan (an escalation in HOLD is counted; in the peak HOLD it is answered by a new FIND from tick 0, at the same follow index, and in
+# a level HOLD, primed or not, by HOLD again `margin` ticks below the tick that tipped), end.
 #   stay       resets the streak; counts one stay; the S-th consecutive stay is a follow (AXIS) and resets the count.
 #   raise/lower resets the streak and the stay count.
 #   no-signal  advances the streak and resets the stay count; the L-th consecutive streak step is LOST.

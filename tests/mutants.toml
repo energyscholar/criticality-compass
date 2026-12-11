@@ -665,10 +665,31 @@ new = "LEVEL_CROSSINGS = {1: (\"above\", \"below\"), -1: (\"below\", \"above\")}
 tests = ["tests/test_level_hold.py"]
 
 [[mutant]]
-name = "level-rescan-from-zero"          # LH4: a HOLD escalation under a prime rescans from tick 0
+name = "level-rescan-from-zero"          # LH4, LH13: a level HOLD escalation, primed or not, rescans from tick 0
 file = "compass/navigator.py"
-old = "False: again}[(r.reference or (None,))[0] is None]"
+old = "False: again}[r.reference is None]"
 new = "False: again}[True]"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-rescan-needs-prime"          # LH13, LH14: a level HOLD escalation with no prime rescans from tick 0 (the old selector)
+file = "compass/navigator.py"
+old = "False: again}[r.reference is None]"
+new = "False: again}[(r.reference or (None,))[0] is None]"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-blind-scan-says-none"          # LH15: a level scan with no candidate and a blind probe says NO_ONSET
+file = "compass/navigator.py"
+old = "nothing = {True: \"refused\", False: \"none\"}[tables.NOT_EVALUATED in cells.code]"
+new = "nothing = \"none\""
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-blind-kept"          # LH16: a level scan forms its candidates without dropping the blind probes
+file = "compass/navigator.py"
+old = "\"LEVEL\": (tables.NOT_EVALUATED,)}"
+new = "\"LEVEL\": ()}"
 tests = ["tests/test_level_hold.py"]
 
 [[mutant]]

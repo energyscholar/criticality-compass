@@ -20,7 +20,8 @@ from dataclasses import dataclass
 from compass import readers, settings as settings_, steering, tables
 from compass.wire import channel as ch
 
-DROPS = {"FIND": ("UNRES",), "OFFSET": ("UNRES",)}      # the classes a scan's reduction removes before pairing edges
+DROPS = {"FIND": ("UNRES",), "OFFSET": ("UNRES",),      # the classes a scan's reduction removes before pairing edges
+         "LEVEL": (tables.NOT_EVALUATED,)}              # and a level scan's, before forming its runs and crossings
 MOVE = {"keep": 0, "move+": 1, "move-": -1}
 
 
@@ -91,16 +92,20 @@ def _below(state, nxt, cells):
             False: (dataclasses.replace(state, said="escalation"), "BOX_EDGE")}[0 <= c - g and c + g <= r.T]
 
 
-# A level scan (a reference declared, no prime): each probe's level class (steering.level); exactly one candidate, an in-band run of
-# probes or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; none or several is `none`.
+# A level scan (a reference declared, no prime): each probe's level class (steering.level). The probes it could not evaluate are
+# dropped (DROPS["LEVEL"]); over the rest, exactly one candidate, an in-band run of probes or one crossing of adjacent probes in the
+# declared direction, is the span HOLD starts at. Several is `none`; none is `none` when every probe was evaluated, and `refused` when
+# one was not (the scan did not resolve every edge, so it cannot say NO_ONSET).
 LEVEL_CROSSINGS = {-1: ("above", "below"), 1: ("below", "above")}      # direction: the reading's sign of change with tick
 
 
 def _level_found(state, cells):
-    t, k = ticks(state), cells.code
+    kept = [(x, a) for x, a in zip(ticks(state), cells.code) if a not in DROPS["LEVEL"]]
+    t, k = [x for x, _ in kept], [a for _, a in kept]
     runs = list(zip([x for x, a, b in zip(t, (None, *k), k) if a != "inside" == b], [x for x, a, b in zip(t, k, (*k[1:], None)) if a == "inside" != b]))
     cands = runs + [(x, y) for x, y, a, b in zip(t, t[1:], k, k[1:]) if (a, b) == LEVEL_CROSSINGS[state.rules.reference[3]]]
-    return {True: lambda: ("bracket", cands[0]), False: lambda: ("none", None)}[len(cands) == 1]()
+    nothing = {True: "refused", False: "none"}[tables.NOT_EVALUATED in cells.code]
+    return {0: lambda: (nothing, None), 1: lambda: ("bracket", cands[0]), 2: lambda: ("none", None)}[min(len(cands), 2)]()
 
 
 LEVEL_SCAN = {**SCAN, tuple: _level_found}
@@ -131,14 +136,15 @@ def _followed(state, nxt, effect, said):
 
 
 def _rescan(state, nxt, effect, said):
-    """An escalation in HOLD: a new FIND; or, with a declared prime, HOLD again `margin` ticks below the tick that tipped (a level HOLD
-    reads its one probe at c), as `_below` enters below a tipped scan probe: the onset lies above. Never a scan up through the onset,
-    and never back at the prime, which is the first entry only. A re-entry off the line is BOX_EDGE."""
+    """An escalation in HOLD: in the peak HOLD a new FIND; in a level HOLD (a reference declared, primed or not) HOLD again `margin`
+    ticks below the tick that tipped (a level HOLD reads its one probe at c), as `_below` enters below a tipped scan probe: the onset
+    lies above. Never a scan up through the onset, and never back at the prime, which is the first entry only. A re-entry off the
+    line is BOX_EDGE."""
     r = state.rules
     c = state.c - r.margin
     again = {True: (dataclasses.replace(state, key=tables.hold(0, 0), c=c, lo=c, hi=state.c, said=said), "go"),
              False: (dataclasses.replace(state, said=said), "BOX_EDGE")}[0 <= c <= r.T]
-    return {True: (dataclasses.replace(state, key=nxt, c=state.c, said=said), "go"), False: again}[(r.reference or (None,))[0] is None]
+    return {True: (dataclasses.replace(state, key=nxt, c=state.c, said=said), "go"), False: again}[r.reference is None]
 
 
 EFFECT = {"keep": _moved, "move+": _moved, "move-": _moved, "follow": _followed, "rescan": _rescan,

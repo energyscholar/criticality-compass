@@ -77,7 +77,7 @@ A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`
 | `hold.S` | int ≥ 1: S consecutive stays make one follow step | none |
 | `hold.flat_advances_streak` | bool: whether a `flat` call advances the streak | `true` |
 | `hold.g_div` | 16 or 32: HOLD reads at the centre ± T // g_div (16 is the FIND edge d) | `32` |
-| `hold.margin` | int ≥ 0: after an escalation in a scan, HOLD starts this many ticks below the last quiet scan tick; after an escalation in a primed HOLD, HOLD re-enters this many ticks below the tick that tipped | `64` |
+| `hold.margin` | int ≥ 0: after an escalation in a scan, HOLD starts this many ticks below the last quiet scan tick; after an escalation in a level HOLD (primed or not), HOLD re-enters this many ticks below the tick that tipped | `64` |
 | `hold.target` | optional finite number: a level HOLD's target reading (see Phases) | absent |
 | `hold.tolerance` | optional number > 0: the level band's half-width, in the reading's units | absent |
 | `hold.direction` | optional int, 1 or -1: the sign with which the reading changes as the tick rises | absent |
@@ -166,10 +166,10 @@ The navigator (`compass/navigator.py`) is a pure step `decide(state, cells)` ove
 
 - **FIND** reads 17 probes and forms one path over them; each edge's A is the later probe's reading minus the earlier one's, classed `SIG+`, `UNRES` or `SIG-`. Dropping the `UNRES` edges, each adjacent (`SIG+`, `SIG-`) pair is a candidate peak; the candidate whose smaller |A| of its two flanks is largest is selected (`selection.find = "largest-min-abs-A"`). A span of exactly 2d is the bracket, and HOLD starts at its midpoint. A wider span runs OFFSET. With no candidate the end depends on the scan: every edge resolved (no `UNRES`) ends in `NO_ONSET`; some edge `UNRES` (a peak may be hidden in it) ends in `CANT_TELL`; a refused reading ends in `CANT_TELL`.
 - **OFFSET** reads 16 probes between the FIND ticks and pairs edges as FIND does, dropping UNRES, and its candidate at any width starts HOLD at its midpoint. OFFSET is entered only after FIND resolved a rise and a fall, so an OFFSET scan with no candidate (resolved or not), or with a refused reading, disagrees with the first scan and ends in `CANT_TELL`.
-- **Escalation.** A plant can also go critical by tipping: its sensor runs away and stays there (a sustained run), instead of slowing to a peak. With the escalation reading declared (`[M] escalate`, see Readers), every measure read is checked; the first one that tipped ends its probe (no more reads are taken there) and the decision's probes. In FIND or OFFSET it is the onset: the onset lies between the scan tick one step d below the tipped probe (the last quiet tick) and the tipped probe, which are the reported bracket, and HOLD starts `hold.margin` ticks below the last quiet tick (`BOX_EDGE` when that triple would leave the line). In HOLD the escalation is counted (the S record says `escalation`) and answered by a new FIND from tick 0 at the same follow index, which stops at the next tip, then HOLD again; with `hold.prime` declared, by HOLD again `hold.margin` ticks below the tick that tipped, the onset lying above it as in a scan (`BOX_EDGE` when that tick would leave the line); the prime is the first entry only, and a scan never climbs up through the onset. Undeclared, no read tips, and the peak path is the only one.
+- **Escalation.** A plant can also go critical by tipping: its sensor runs away and stays there (a sustained run), instead of slowing to a peak. With the escalation reading declared (`[M] escalate`, see Readers), every measure read is checked; the first one that tipped ends its probe (no more reads are taken there) and the decision's probes. In FIND or OFFSET it is the onset: the onset lies between the scan tick one step d below the tipped probe (the last quiet tick) and the tipped probe, which are the reported bracket, and HOLD starts `hold.margin` ticks below the last quiet tick (`BOX_EDGE` when that triple would leave the line). In HOLD the escalation is counted (the S record says `escalation`). In the peak HOLD it is answered by a new FIND from tick 0 at the same follow index, which stops at the next tip, then HOLD again; in a level HOLD (a reference declared, with or without `hold.prime`), by HOLD again `hold.margin` ticks below the tick that tipped, the onset lying above it as in a scan (`BOX_EDGE` when that tick would leave the line); the prime is the first entry only, and a scan never climbs up through the onset. Undeclared, no read tips, and the peak path is the only one.
 - **HOLD** reads the triple, looks its cell up in the call table and applies the phase table's effect. `raise` and `lower` move the centre by `move` ticks; `stay` keeps it; `no-signal` (and `flat`, when `flat_advances_streak` is true) advances the streak, and the L-th consecutive streak step ends in `LOST`. With `flat_advances_streak` false, `flat` holds the streak without advancing or resetting it. With a follow axis, the S-th consecutive stay is a follow step: the follow index rises by one and HOLD resumes at the same centre.
 
-- **Level HOLD.** With `hold.target`, `hold.tolerance` and `hold.direction` declared, HOLD keeps the reading in a band instead of at a peak. Each step reads one probe at the centre, and `steering.level` classes it through the kernel (A over the declared edge from the probe to the target): the interval [gap - z e, gap + z e] lies inside ± tolerance (`inside`: stay), wholly above it (`above`), wholly below it (`below`), or across an edge (`overlap`: the call `flat`, which with `flat_advances_streak = false` holds the no-signal streak, neither advancing nor resetting it, and breaks the stay run; a refused reading is no-signal). With direction 1 (the reading rises with tick) `below` raises and `above` lowers; with -1 the reverse. A level scan (no prime) classes its 17 probes the same way: exactly one in-band run, or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; none or several ends in `NO_ONSET`. With `hold.prime` there is no scan: HOLD starts at the prime.
+- **Level HOLD.** With `hold.target`, `hold.tolerance` and `hold.direction` declared, HOLD keeps the reading in a band instead of at a peak. Each step reads one probe at the centre, and `steering.level` classes it through the kernel (A over the declared edge from the probe to the target): the interval [gap - z e, gap + z e] lies inside ± tolerance (`inside`: stay), wholly above it (`above`), wholly below it (`below`), or across an edge (`overlap`: the call `flat`, which with `flat_advances_streak = false` holds the no-signal streak, neither advancing nor resetting it, and breaks the stay run; a refused reading is no-signal). With direction 1 (the reading rises with tick) `below` raises and `above` lowers; with -1 the reverse. A level scan (no prime) classes its 17 probes the same way and drops the probes it could not evaluate: over the rest, exactly one in-band run, or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; several ends in `NO_ONSET`, and none ends in `NO_ONSET` when every probe was evaluated and in `CANT_TELL` (the scan event `refused`) when one was not. With `hold.prime` there is no scan: HOLD starts at the prime.
 
 The phase table is generated from L, S, the flag and the axis kind, and checked to be total and unique over every (state, event) pair (test T2).
 
@@ -183,7 +183,7 @@ Ten terminals (`TERMINALS` in `compass/tables.py`), each with one sentence in th
 
 - `HORIZON`: the plant refused a read for budget.
 - `NO_ONSET`: a FIND scan resolved every edge and found no rise followed by a fall: no peak between the first and last probe at this spacing. The reading was still rising toward an end of the line, so a peak at or beyond an end is not excluded; it does not mean "not critical".
-- `CANT_TELL`: the instrument could not tell: a scan left some edges unresolved and resolved no peak among the rest, a reading in the scan could not be evaluated, or the offset scan did not confirm the first scan's peak.
+- `CANT_TELL`: the instrument could not tell: a scan left some edges unresolved and resolved no peak among the rest, a reading in the scan could not be evaluated, or the offset scan did not confirm the first scan's peak. A level scan that resolved no edge (no candidate, and a probe it could not evaluate) says `CANT_TELL`, never `NO_ONSET`.
 - `LOST`: L consecutive HOLD steps found no signal (or were flat, when flat advances the streak).
 - `BOX_EDGE`: the next HOLD triple would have left 0..T; the centre is unchanged. After an escalation in a scan: the plant tipped so near tick 0 that the hold below it would leave the line.
 - `LINE_END`: a follow step would pass the end of the follow axis.
@@ -348,7 +348,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/interpret.py` | the plain-language rendering of a log | 69 | 200 |
 | `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
 | `compass/log.py` | the one writer of the run log | 44 | 120 |
-| `compass/navigator.py` | the pure decision step and the one I/O loop | 188 | 350 |
+| `compass/navigator.py` | the pure decision step and the one I/O loop | 191 | 350 |
 | `compass/readers.py` | the four readers, the escalation reading, the probe and the reply hash | 89 | 200 |
 | `compass/replay.py` | recompute a log's decisions, and the one record door | 62 | 100 |
 | `compass/settings.py` | the settings parse, run-id check and viability check | 113 | 150 |
@@ -357,7 +357,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **1036** | **2000** |
+| **compass total** | | **1039** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
@@ -365,7 +365,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `tools/nullshare.py` | the null check | 32 | 35 |
 | `tools/nearness.py` | the nearness readout | 79 | 140 |
 
-The tests total 1118 code lines, and `tests/mutants.toml` holds 106 mutant rows.
+The tests total 1140 code lines, and `tests/mutants.toml` holds 109 mutant rows.
 
 ## Status
 
