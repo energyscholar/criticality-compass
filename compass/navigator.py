@@ -80,7 +80,7 @@ def _found(state, cells):
     return {True: "bracket", False: "wide"}[t[k + 1] - t[i] == 2 * state.rules.d], (t[i], t[k + 1])
 
 
-# a str code is NOT_EVALUATED (a reading refused at the door); a dict code is {"tipped": i}: probe i's measure read tipped
+# a str code is NOT_EVALUATED (a reading refused at the door, or not evaluated by a level HOLD); a dict code is {"tipped": i}: probe i's measure read tipped
 SCAN = {tuple: _found, str: lambda state, cells: ("refused", None), dict: lambda state, cells: ("escalation", None)}
 
 

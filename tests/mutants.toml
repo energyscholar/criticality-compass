@@ -838,3 +838,10 @@ file = "compass/navigator.py"
 old = "\"span\": lambda cands: (\"bracket\", (min(x for x, _ in cands), max(y for _, y in cands)))"
 new = "\"span\": lambda cands: (\"none\", None)"
 tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-ignores-error"          # LV1: the error is dropped from the level interval
+file = "compass/steering.py"
+old = "lo, hi = gap - m.z * probe.e, gap + m.z * probe.e"
+new = "lo, hi = gap, gap"
+tests = ["tests/test_steering.py"]

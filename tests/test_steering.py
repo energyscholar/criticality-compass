@@ -1,4 +1,4 @@
-"""Steering tests: S-seal, S-plant, S1-S3.
+"""Steering tests: S-seal, S-plant, S1-S6, LV1.
 
 S-seal walks the AST of compass/: only steering.py imports compass.kernel; only steering, readers, log, interpret and replay read
 `.v` / `.e` (a Probe's fields); only cli.py imports time, datetime or timeit; and navigator.py exists and defines
@@ -122,8 +122,27 @@ def s6():
             and all(isinstance(steering.parse_m(t), tables.Refused) for t in refused))
 
 
+def lv1():
+    # a level HOLD calls no kernel operator: with kernel.A and kernel.admitted replaced by functions that raise, `level` still gives
+    # above, below, inside and overlap (gap = reading - target, interval gap +- z e against +- tolerance) and NOT_EVALUATED for NaN v or inf e
+    def boom(*a, **k):
+        raise AssertionError("the kernel was called")
+    m, target, tol = steering.parse_m(m_table()), -0.7, 0.25
+    cases = [((-0.7 + 2.0, 0.1), "above", 2.0), ((-0.7 - 2.0, 0.1), "below", -2.0), ((-0.7, 0.05), "inside", 0.0), ((-0.5, 0.1), "overlap", 0.2),
+             ((math.nan, 0.1), tables.NOT_EVALUATED, None), ((-0.7, math.inf), tables.NOT_EVALUATED, None)]
+    saved = kernel.A, kernel.admitted
+    kernel.A = kernel.admitted = boom
+    try:
+        got = [steering.level(m, readers.Probe(v, e), target, tol) for (v, e), _, _ in cases]
+    finally:
+        kernel.A, kernel.admitted = saved
+    return (kernel.A is saved[0] and kernel.admitted is saved[1]
+            and all(g.code == code and (g.a == () if gap is None else (type(g.a[0]) is float and math.isclose(g.a[0], gap, abs_tol=1e-12)))
+                    and g.b == () and g.r == tables.NOT_EVALUATED for g, (_, code, gap) in zip(got, cases)))
+
+
 bad = 0
-for name, check in (("S-seal", s_seal), ("S-plant", s_plant), ("S1", s1), ("S2", s2), ("S3", s3), ("S4", s4), ("S5", s5), ("S6", s6)):
+for name, check in (("S-seal", s_seal), ("S-plant", s_plant), ("S1", s1), ("S2", s2), ("S3", s3), ("S4", s4), ("S5", s5), ("S6", s6), ("LV1", lv1)):
     try:
         ok = check()
     except Exception as e:

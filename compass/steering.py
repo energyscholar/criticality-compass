@@ -1,8 +1,11 @@
-"""steering.py - the ONE door to the kernel: the typed M, the STEERING path relation over probe readings, and the cells.
+"""steering.py - the ONE door to the kernel: the typed M, the STEERING path relation over probe readings, and the cells; and the level class,
+which is not a kernel call.
 
 Reads  : the [M] table of the settings (a dict, as parsed from TOML) and the probes of one decision. Writes: nothing.
 Returns: `parse_m` gives an `M` or a Refused value (terminal REFUSED_SETTINGS). `triple` and `path` give `Cells`: the class code,
          the raw kernel A and B values (for the trace log's K record) and R, which is the value NOT_EVALUATED in this build.
+         `level` gives `Cells` too, with no kernel call: a level HOLD compares one reading with a declared reference, and its K record
+         holds that reading minus the target.
 The declaration (README, "Origin declaration and M"; declared under the Origin's ruling, pending kernel revision):
   D  the instrument's own probe readings, finite reals, one per probe;
   T  a directed path over the probes of one decision, each edge from the larger commanded dial coordinate to the smaller.
@@ -168,24 +171,20 @@ def _cells(m, probes, code):
     return DOOR[type(kernel.admitted(np.concatenate([v, e])))](m, v, e, code)
 
 
-# A level HOLD's one probe against its declared target: A over LEVEL_RELATION (node 0 the probe, node 1 the target) is v - target in
-# component 0 and e in component 1 (the target carries no error). The interval [A - z e, A + z e] against [-tolerance, tolerance]:
-# above, below, inside, or overlap (it crosses a band edge). e >= 0, so no other combination is reachable. A non-finite v or e is
-# refused at the door: NOT_EVALUATED.
-LEVEL_RELATION = kernel.declare(2, [(0, 1)], [kernel.Provenance.STEERING])
+# A level HOLD compares one reading with a declared reference: it declares no relation and evaluates no kernel operator. The gap is the
+# reading minus the target (the K record then holds that one number); the interval [gap - z e, gap + z e] is classed against
+# [-tolerance, tolerance]: above, below, inside, or overlap (it crosses a band edge). e >= 0, so no other combination is reachable.
 LEVEL_CLASS = {(True, False, False): "above", (False, True, False): "below", (False, False, True): "inside", (False, False, False): "overlap"}
 
 
-def _level(m, field, tolerance):
-    gap, e = kernel.A(field, LEVEL_RELATION).spatial[:, 0]
-    lo, hi = gap - m.z * e, gap + m.z * e
-    return Cells(LEVEL_CLASS[(bool(lo > tolerance), bool(hi < -tolerance), bool(-tolerance <= lo and hi <= tolerance))], (float(gap),), (), R)
-
-
 def level(m, probe, target, tolerance):
-    """The level class of one probe against the declared target and tolerance, through the kernel door."""
-    field = kernel.admitted([[probe.v, target], [probe.e, 0.0]])
-    return {kernel.NodeField: lambda: _level(m, field, tolerance), kernel.Refused: lambda: Cells(NOT_EVALUATED, (), (), R)}[type(field)]()
+    """The level class of one probe against the declared target and tolerance: a plain projection of the reading, no kernel call. A
+    non-finite reading or error is not evaluated (this finite test is the function's one declared guard)."""
+    if not (math.isfinite(probe.v) and math.isfinite(probe.e)):
+        return Cells(NOT_EVALUATED, (), (), R)
+    gap = float(probe.v) - target
+    lo, hi = gap - m.z * probe.e, gap + m.z * probe.e
+    return Cells(LEVEL_CLASS[(bool(lo > tolerance), bool(hi < -tolerance), bool(-tolerance <= lo and hi <= tolerance))], (gap,), (), R)
 
 
 def triple(m, probes):

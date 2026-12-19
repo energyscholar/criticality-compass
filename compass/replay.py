@@ -3,7 +3,7 @@
 Reads  : the text of one log, handed in as a string; it opens nothing. Writes: nothing.
 Method : the Settings come from the H record's parsed settings block, M included, so z and n_rep are the logged run's own. The measure
          readings are the R records whose v is not "z" (a settle read), in order; "x" (a non-finite reading) is read back as NaN, which
-         the kernel door refuses, as it refused the original; "t" (a tipped measure read) ends its probe and its decision's probes. Each decision takes n_rep readings per probe for the ticks its state
+         the kernel door refuses (a level HOLD does not evaluate it), as it did the original; "t" (a tipped measure read) ends its probe and its decision's probes. Each decision takes n_rep readings per probe for the ticks its state
          reads, forms the probes with `readers.probe` and the cells with the phase's steering form, and folds `navigator.decide`. Every
          produced (step, phase, cellcode, call, centre, follow_index) is checked against the logged S record, field by field, in order.
          Total: each decision counts the readings it needs before taking them; a log that runs short is Mismatch(step, "readings").

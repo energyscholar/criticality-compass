@@ -2,7 +2,7 @@
 
 Reads  : one measure read's window y, as the wire returns it: w rows (samples) of m floats (sensors). Writes: nothing.
 Returns: a SLOWING reading, larger = slower, as one float (steadiness alone is a level reading, for a level HOLD). A window the reduction cannot fit gives a non-finite float; that is a
-         value, and the kernel door in steering.py refuses it (it is never raised, guarded or replaced here).
+         value, and the kernel door in steering.py refuses it (a level HOLD does not evaluate it) (it is never raised, guarded or replaced here).
 Each reader reduces every sensor's window first, then takes the mean across the m sensors ([M] across_sensors = "mean-after-reduce"),
 except kicked_ringdown and kicked_peak, whose rows are frames: each row is m consecutive raw samples of one microphone
 ("one-stream-frames"), and steadiness, which takes the min across the sensors ("min-after-reduce").
@@ -58,7 +58,7 @@ def fluct(y, n_kicks):
 
 
 # memory: per sensor, sum (x_t - mean)(x_{t+1} - mean) / sum (x_t - mean)^2 over the window, then the mean across sensors.
-# A constant window is 0/0: a non-finite reading, refused at the door.
+# A constant window is 0/0: a non-finite reading, refused at the door (not evaluated, in a level HOLD).
 # [M] reduce.memory = "lag1-autocorrelation"
 #   keeps    : "the lag-one product sum of each sensor's deviations over its sum of squares"
 #   discards : "the window mean and variance, and every lag beyond one sample"
@@ -72,7 +72,7 @@ def memory(y, n_kicks):
 # steadiness: per sensor, mean^2 / mean square of the window (1 / (1 + CV^2), CV the coefficient of variation), then the min across
 # sensors, so the least steady sensor gives the reading whatever the order the sensors come in. It is in [0, 1] and has no unit.
 # It is a LEVEL reading, not a peak: a one-signed sensor that keeps returning to zero reads low, one held at a level reads 1.
-# A window whose every sample is zero is 0/0: a non-finite reading, refused at the door.
+# A window whose every sample is zero is 0/0: a non-finite reading, refused at the door (not evaluated, in a level HOLD).
 # [M] reduce.steadiness = "squared-mean-over-mean-square", across_sensors = "min-after-reduce"
 #   keeps    : "the squared mean of each sensor's measure read over its mean square"
 #   discards : "the sensor's scale and unit, the sample order, and every moment above the second"
@@ -95,7 +95,7 @@ def kick_times(w, n_kicks):
 #   3. the recovery-rate fit: the least-squares decay factor phi = sum r(tau+1) r(tau) / sum r(tau)^2 (tau = 0 .. span - 2), and
 #      rate = -log(phi). For r = x e^(-rate tau) this is exact. It needs no sign or scale of r (a sensor of negative gain gives
 #      the same phi), and a sample at or near zero does not break it as a log of each sample would.
-#   4. the reading is -rate. phi <= 0 (no decay to fit) gives a non-finite reading, which the door refuses; so does span < 2.
+#   4. the reading is -rate. phi <= 0 (no decay to fit) gives a non-finite reading, which the door refuses (a level HOLD does not evaluate it); so does span < 2.
 # [M] reduce.response = "negative-recovery-rate", drive = "all-actuators"
 #   keeps    : "the log of the least-squares decay factor of the kick-triggered average, baseline removed"
 #   discards : "the response amplitude and sign, the baseline level, and the shape beyond one decay factor"
@@ -115,7 +115,7 @@ def response(y, n_kicks):
 #   1. the whole read, in row order, is band-passed (Butterworth, `order`, `band` Hz at `rate` samples/s, forward and back) and its
 #      Hilbert envelope power taken; 2. the mean over kicks of the power over [t_j, t_j + span) rows (span = the kick gap, derived);
 #   3. floor = the median of that mean's last `floor` s; K = -1/2 the least-squares slope of ln(mean - floor) over `fit` = [s0, s1) s.
-#   The reading is -K. An excess <= 0 in the fit span gives a log that is not finite, so a non-finite reading: refused at the door.
+#   The reading is -K. An excess <= 0 in the fit span gives a log that is not finite, so a non-finite reading: refused at the door (not evaluated, in a level HOLD).
 # [M] reduce.kicked_ringdown = "ringdown-envelope-decay", across_sensors = "one-stream-frames", drive = "all-actuators"
 #   keeps    : declared per settings file (keeps.reduce)
 #   discards : declared per settings file (discards.reduce)
@@ -149,7 +149,7 @@ def peak_band(x, search, width, rate):
 #   1. the whole read, in row order, is band-passed (Butterworth, `order`, that band, at `rate` samples/s, forward and back) and its
 #      Hilbert envelope power taken; 2. the mean over kicks of the power over [t_j, t_j + span) rows (span = the kick gap, derived);
 #   3. floor = the median of that mean's last `floor` s; K = -1/2 the least-squares slope of ln(mean - floor) over `fit` = [s0, s1) s.
-#   The reading is -K. An excess <= 0 in the fit span gives a log that is not finite, so a non-finite reading: refused at the door.
+#   The reading is -K. An excess <= 0 in the fit span gives a log that is not finite, so a non-finite reading: refused at the door (not evaluated, in a level HOLD).
 # [M] reduce.kicked_peak = "ringdown-envelope-decay-at-peak", across_sensors = "one-stream-frames", drive = "all-actuators"
 #   keeps    : declared per settings file (keeps.reduce)
 #   discards : declared per settings file (discards.reduce)

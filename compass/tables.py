@@ -2,7 +2,7 @@
 
 Reads  : nothing (no settings file, no clock); the phase table is generated from the numbers it is handed (L, S, the flag, the axis kind).
 Writes : nothing. Imports nothing from compass.
-Holds  : the reading classes; NOT_EVALUATED (the value of R, and the cell of a reading refused at the kernel door); the calls; the
+Holds  : the reading classes; NOT_EVALUATED (the value of R, and the cell of a reading refused at the kernel door, or not evaluated by a level HOLD); the calls; the
          generated CALL table (README, "The call table"); the phase table generator; the terminals and their outcome codes; `Refused`.
 A table is a tuple of (key, value) rows. `validate(rows, keys)` is true iff every key appears exactly once and no other key appears;
 `table(rows, keys)` builds the dict, or raises (a declaration that fails stops the build before any run).
@@ -67,13 +67,13 @@ def action(lo, hi, b):
 SIGNS = tuple(sign for _, sign in CLASSES)
 CALL_KEYS = tuple(tuple(CLASS_OF[x] for x in cell) for cell in product(SIGNS, repeat=3)) + (NOT_EVALUATED,)
 CALL = tuple(((CLASS_OF[lo], CLASS_OF[hi], CLASS_OF[b]), action(lo, hi, b)) for lo, hi, b in product(SIGNS, repeat=3)) + (
-    (NOT_EVALUATED, "no-signal"),)      # a reading refused at the door carries no signal
+    (NOT_EVALUATED, "no-signal"),)      # a reading refused at the door, or not evaluated by a level HOLD, carries no signal
 CALL_MAP = table(CALL, CALL_KEYS)
 
 # The phase table. States: ("FIND",) the 17-point scan, ("OFFSET",) the one offset scan, and ("HOLD", i, j): i is the streak
 # (consecutive no-signal steps, and flat steps when flat_advances_streak), j the count of consecutive stays (AXIS only).
 # Scan events: bracket (a span of exactly two scan steps), wide (a wider span: run the offset scan), none (every edge resolved, no pair),
-# unresolved (some edge UNRES, no pair), refused (a reading in the scan was refused at the door), escalation (a measure read of a
+# unresolved (some edge UNRES, no pair), refused (a reading in the scan was refused at the door, or not evaluated by a level HOLD), escalation (a measure read of a
 # probe tipped: the plant went critical; the scan stops at that probe, and the onset lies between the scan tick below it and it). The offset scan is the last scan: its `wide` span, like a bracket, enters HOLD at its midpoint.
 # HOLD events are the calls, UNREACHABLE and escalation. Effects: keep, move+ / move- (by `move` ticks), follow (one follow step on the
 # second dial, HOLD resumes at the same centre), scan-offset, enter-hold, enter-below (HOLD `margin` ticks below the last quiet
