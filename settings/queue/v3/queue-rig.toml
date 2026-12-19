@@ -1,0 +1,86 @@
+# The queue rig (a request server under a CPU quota, one dial: the offered load; sensors: requests outstanding, server
+# frequency in GHz): the steadiness reader and a level HOLD, no follow axis. One sample is one second. [line] and [read] equal the twin's.
+# Evidence behind this version: v2 (steadiness, target 0.75) claimed an onset in 7 of 10 sessions on the governor twin, 4 of them right;
+# in 6 of 10 on the blind twin, 3 right; and in 4 of 10 on the null twin, where every claim is false. v1 was worse on all three.
+# What a false claim needs: exactly one upward crossing of the target among the 17 probes, anywhere. It comes from one probe below the
+# onset whose windows happen to hold a long queue throughout. A higher target makes that rarer. It also moves the crossing up the line: in
+# the model below, half the probes pass 0.75 already in the cell under the onset, and pass 0.9 only in the cell above it.
+# Model study: target, w, n_rep and z were chosen on a generic one-buffer queue model with 2400 parameter sets drawn from a broad prior of
+# this file's author, weighted by the claim and find counts of v1 and v2 alone. No twin parameter was known or used. Expected there: right
+# 0.36, wrong 0.45, no claim 0.19 on the governor twin; a false claim in 0.14 of null sessions. The same model gives v2 0.20 right, 0.34
+# wrong and 0.27 false on the null. Version 3 has not been run on any twin: these are expectations, not measurements.
+# Known limit: the model does NOT expect this version to meet its bar (8 of 10 right, at most 1 of 10 false); it gives that about 1 in 20.
+# In most of its sets a queue just past the onset drifts up by less than it wanders in the 52 samples a probe may spend, so the crossing
+# lands one or more probes away from the onset more often than not. Every layout and target tried in the model met the same limit, and so
+# did the variance reading against a level.
+# The escalation reading (a sustained run above a level) had about the same chance of meeting the bar there, but its level is a count of
+# requests, which would need the buffer size and the number of servers; steadiness has no unit, so it is kept.
+# Queue settings, version 3, the last. [M] and the plant budget (1500 samples) are identical in queue.toml and queue-rig.toml; only [line]
+# and [read] may differ between them. A version that has run is never edited.
+
+[line]
+T = 1024                  # declared convention: a multiple of 64; tick c is u = -1 + 2 c / T on the plant's one dial (offered load)
+a = [-1.0]                # corner a, box coordinates: the dial at -1, the lowest load of the line (wire contract J4)
+b = [1.0]                 # corner b: the dial at +1, the highest load of the line
+primary = 0               # declared: the dial whose coordinate strictly increases with tick
+null_check = false        # a scored-shape line
+
+[find]
+scan_points = 17          # fixed by the instrument: one level scan of 17 points at d = 64 ticks; its bracket is one d, 1/16 of the line
+
+[hold]
+move = 16                 # declared convention: ticks per raise or lower, d/4
+L = 4                     # declared convention: the L-th consecutive no-signal step is LOST (here only a window of zeros is no-signal)
+S = 4                     # declared convention: unused, no follow axis
+flat_advances_streak = false # a probe whose interval crosses the target holds the streak; at z = 0.01 such a probe is rare
+target = 0.9              # v2: 0.75. A queue whose mean length is 3 times its SD within a window. 0.75 is the stationary value at balance, but
+                          # a window of 12 is shorter than a queue's relaxation time near balance, so it reads high, and noise below the
+                          # onset then crosses 0.75: a false claim needs only one such crossing. Chosen by the model study above, not derived
+tolerance = 0.001         # v2: 0.01. An in-band run is a candidate too, and a run of one probe is a bracket of zero width, which cannot
+                          # hold the onset; readings crowd together as they near 1, so the band is narrowed with the higher target
+direction = 1             # the reading rises with load: below the target raises, above it lowers
+
+[read]
+w = 12                    # v2: 24. Samples per measure read, a multiple of n_kicks + 1. The probe's 52 samples are cut in 4 windows, not 2:
+                          # each window is reduced on its own, so a chance run of long
+                          # queue that fills one window lifts 1 reading in 4, not 1 in 2. The gain in the model is small
+w_settle = 1              # v2: 2, the minimum. The queue runs on between the reads of a probe, so only the first settle follows a move.
+                          # FIND costs 17 n_rep (w + w_settle) = 884 samples and HOLD is entered on that decision, inside the 900; 11 HOLD
+                          # steps of 52 follow within the 1500 (the viability rule needs 27 x 52 = 1404)
+n_kicks = 1
+amp = 0.0                 # unused: this reader sends no drive
+
+[budget]
+min_hold = 10             # declared: the fewest HOLD steps the budget must allow (the default; never lower)
+min_follow = 2            # the default; no follow axis
+
+[log]
+mode = "steps"
+
+[M]
+relation = "steering-path"
+direction = "dial-coordinate"
+provenance = "Steering"
+origin_ruling = "2026-11-15"
+across_sensors = "min-after-reduce"
+across_reps = "mean"
+class = "interval-vs-zero"
+error = "replicate-se"
+n_rep = 4                 # v2: 2. Same 52 samples per probe; see w
+reduce = { steadiness = "squared-mean-over-mean-square" }
+resolution = { z = 0.01 } # v2: 0.5. In effect the class is the sign of (mean reading - target). The n_rep windows of a probe follow each
+                          # other in one queue, so their spread is not the probe's error and says little about the side. An unresolved
+                          # probe between the flanks ends a level scan's candidate, a true crossing as readily as a false one
+selection = { find = "largest-min-abs-A" }   # fixed word; a level scan has at most one candidate, so nothing is selected
+
+[M.keeps]
+reduce = "the squared mean of each sensor's measure read over its mean square"
+across_sensors = "the smallest of the sensors' reduced readings"
+across_reps = "the mean of the n_rep measure-read readings"
+class = "whether [a - z s, a + z s] lies above, below, inside or across the band about the target"
+
+[M.discards]
+reduce = "the sensor's scale and unit, the sample order, and every moment above the second"
+across_sensors = "which sensor gave it, and the others"
+across_reps = "their order"
+class = "the size of a"

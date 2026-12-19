@@ -72,6 +72,7 @@ A settings file is TOML with the tables `[line]`, `[follow]`, `[find]`, `[hold]`
 | `follow.dial` | optional int ≥ 0, a dial of the line: the follow axis | absent |
 | `follow.steps` | optional int, 1 to 1024, needs `follow.dial`: J, the number of follow steps along the axis | `16` |
 | `find.scan_points` | must be 17 (fixed by the instrument) | none |
+| `find.several` | optional, `"end"` or `"span"`: what a level scan does with more than one candidate (see Level HOLD) | `"end"` |
 | `hold.move` | int ≥ 1: ticks per HOLD move | none |
 | `hold.L` | int ≥ 1: the L-th consecutive streak step is `LOST` | none |
 | `hold.S` | int ≥ 1: S consecutive stays make one follow step | none |
@@ -169,7 +170,7 @@ The navigator (`compass/navigator.py`) is a pure step `decide(state, cells)` ove
 - **Escalation.** A plant can also go critical by tipping: its sensor runs away and stays there (a sustained run), instead of slowing to a peak. With the escalation reading declared (`[M] escalate`, see Readers), every measure read is checked; the first one that tipped ends its probe (no more reads are taken there) and the decision's probes. In FIND or OFFSET it is the onset: the onset lies between the scan tick one step d below the tipped probe (the last quiet tick) and the tipped probe, which are the reported bracket, and HOLD starts `hold.margin` ticks below the last quiet tick (`BOX_EDGE` when that triple would leave the line). In HOLD the escalation is counted (the S record says `escalation`). In the peak HOLD it is answered by a new FIND from tick 0 at the same follow index, which stops at the next tip, then HOLD again; in a level HOLD (a reference declared, with or without `hold.prime`), by HOLD again `hold.margin` ticks below the tick that tipped, the onset lying above it as in a scan (`BOX_EDGE` when that tick would leave the line); the prime is the first entry only, and a scan never climbs up through the onset. Undeclared, no read tips, and the peak path is the only one.
 - **HOLD** reads the triple, looks its cell up in the call table and applies the phase table's effect. `raise` and `lower` move the centre by `move` ticks; `stay` keeps it; `no-signal` (and `flat`, when `flat_advances_streak` is true) advances the streak, and the L-th consecutive streak step ends in `LOST`. With `flat_advances_streak` false, `flat` holds the streak without advancing or resetting it. With a follow axis, the S-th consecutive stay is a follow step: the follow index rises by one and HOLD resumes at the same centre.
 
-- **Level HOLD.** With `hold.target`, `hold.tolerance` and `hold.direction` declared, HOLD keeps the reading in a band instead of at a peak. Each step reads one probe at the centre, and `steering.level` classes it through the kernel (A over the declared edge from the probe to the target): the interval [gap - z e, gap + z e] lies inside ± tolerance (`inside`: stay), wholly above it (`above`), wholly below it (`below`), or across an edge (`overlap`: the call `flat`, which with `flat_advances_streak = false` holds the no-signal streak, neither advancing nor resetting it, and breaks the stay run; a refused reading is no-signal). With direction 1 (the reading rises with tick) `below` raises and `above` lowers; with -1 the reverse. A level scan (no prime) classes its 17 probes the same way and drops the probes it could not evaluate: over the rest, exactly one in-band run, or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; several ends in `NO_ONSET`, and none ends in `NO_ONSET` when every probe was evaluated and in `CANT_TELL` (the scan event `refused`) when one was not. With `hold.prime` there is no scan: HOLD starts at the prime.
+- **Level HOLD.** With `hold.target`, `hold.tolerance` and `hold.direction` declared, HOLD keeps the reading in a band instead of at a peak. Each step reads one probe at the centre, and `steering.level` classes it through the kernel (A over the declared edge from the probe to the target): the interval [gap - z e, gap + z e] lies inside ± tolerance (`inside`: stay), wholly above it (`above`), wholly below it (`below`), or across an edge (`overlap`: the call `flat`, which with `flat_advances_streak = false` holds the no-signal streak, neither advancing nor resetting it, and breaks the stay run; a refused reading is no-signal). With direction 1 (the reading rises with tick) `below` raises and `above` lowers; with -1 the reverse. A level scan (no prime) classes its 17 probes the same way and drops the probes it could not evaluate: over the rest, exactly one in-band run, or one crossing of adjacent probes in the declared direction, is the span HOLD starts at; several ends in `NO_ONSET` under `find.several = "end"` (the default), while under `"span"` the span runs from the smallest lower tick to the largest upper tick of all the candidates, in-band runs and crossings alike, and HOLD starts at its midpoint (the span says where HOLD starts, not where the onset is; with the onset within about one scan step of the top of the line, most of the claims it adds are wrong, so the expected limit must be kept away from the top); none ends in `NO_ONSET` when every probe was evaluated and in `CANT_TELL` (the scan event `refused`) when one was not. With `hold.prime` there is no scan: HOLD starts at the prime.
 
 The phase table is generated from L, S, the flag and the axis kind, and checked to be total and unique over every (state, event) pair (test T2).
 
@@ -196,21 +197,24 @@ Every terminal except a lost transport sends one `bye`. The O record carries the
 
 ## Readers
 
-A reader turns one measure read's window (w samples of m sensors) into one slowing reading, larger = slower (`compass/readers.py`). Each reduces every sensor's window first, then takes the mean across sensors. The settings choose one with `[M] reduce.<reader>`.
+A reader turns one measure read's window (w samples of m sensors) into one slowing reading, larger = slower (`compass/readers.py`). Each reduces every sensor's window first, then takes the mean across sensors (steadiness takes the smallest). The settings choose one with `[M] reduce.<reader>`.
 
 | reader | `[M]` words | reading | drive |
 |---|---|---|---|
 | `fluct` | `reduce.fluct = "variance"` | the population variance of each sensor's window | none |
 | `memory` | `reduce.memory = "lag1-autocorrelation"` | the lag-one autocorrelation of each sensor's window | none |
+| `steadiness` | `reduce.steadiness = "squared-mean-over-mean-square"`, `across_sensors = "min-after-reduce"` | the squared mean over the mean square of each sensor's window, the smallest across sensors | none |
 | `response` | `reduce.response = "negative-recovery-rate"`, `drive = "all-actuators"` | minus the recovery rate of the kick-triggered average | kicks |
 | `kicked_ringdown` | `reduce.kicked_ringdown = "ringdown-envelope-decay"`, `drive = "all-actuators"`, `across_sensors = "one-stream-frames"`, `escalate.row = "rms"`, `kicked = { band, rate, order, floor, fit }` | -K, minus the kicked ring-down damping (1/s) of one band | kicks |
 | `kicked_peak` | `reduce.kicked_peak = "ringdown-envelope-decay-at-peak"`, `drive = "all-actuators"`, `across_sensors = "one-stream-frames"`, `escalate.row = "rms"` or `"peak-band-rms"` (the settings choose), `kicked = { search, width, rate, order, floor, fit }` | -K of the band `width` Hz wide about the read's own largest spectral peak inside `search` | kicks |
+
+The steadiness reader is a level reading for a level HOLD, not a slowing reading with a peak. It lies in [0, 1] and has no unit: a sensor held at one level reads 1, and a one-signed sensor that keeps returning to zero reads low. For a finite queue in its stationary state it is at most 1/2 below balance (a geometric law), tends to 3/4 at balance (a uniform law, large buffer) and tends to 1 above it. A window much shorter than the queue's relaxation time reads higher than the stationary value.
 
 The response reader places `n_kicks` kicks at `t_j = (j + 1) w / (n_kicks + 1)`, each driving all k actuators at once at amplitude `amp`. It takes the baseline from the same read's samples before the first kick, averages the response over the kicks, fits the least-squares decay factor phi, and reads `log(phi)`. The kicked ring-down reader reads frame rows: each row is m consecutive raw samples of one microphone, and the read, in row order, is one stream sampled at `kicked.rate`. It band-passes the stream (Butterworth of `kicked.order`, `kicked.band` Hz, forward and back), takes the Hilbert envelope power, averages it over the kicks (each kick's segment is the kick gap long), subtracts the floor (the median of the segment's last `kicked.floor` s) and fits the least-squares slope of the log over `kicked.fit` = [s0, s1) s; K is minus half that slope, and the reading is -K. An excess at or below the floor gives a non-finite reading. The band, rate, order, floor span and fit window are the system's declared world model, a settings word with no default. The kicked peak reader is the same reduction with the band measured from each read instead of stored: the band is the `kicked.width` Hz about the frequency of the largest Hann-windowed rfft power of the whole read inside `kicked.search` = [lo, hi] Hz (`readers.peak_band`), so a mode that moves between reads is followed; nothing is carried from one read to the next.
 
 The escalation reading (`readers.tipped`) is separate from the slowing reading and optional: `[M] escalate = { level, rows }` with `keeps.escalate` and `discards.escalate`, all four or none, and optionally `escalate.row`, `"mean"` (the default), `"rms"` or `"peak-band-rms"`. A measure read has tipped when `rows` consecutive rows of its window, each the row's mean across sensors (or its rms, for frame rows; or, for `"peak-band-rms"`, the rms of the row after the whole read is band-limited to the reader's own band, the `width` Hz about the read's largest peak inside `search`, so a broadband event outside that band does not count), are above `level`. A row reading names the reader words it needs, and the settings refuse it under a reader without them. It is checked on measure reads only (a settle read never steers).
 
-A window a reader cannot fit (a constant window for memory, phi ≤ 0 for response, no excess over the floor for kicked_ringdown and kicked_peak) gives a non-finite reading. That reading is refused at the kernel door; the reader itself never raises, guards or replaces it.
+A window a reader cannot fit (a constant window for memory, a window of zeros for steadiness, phi ≤ 0 for response, no excess over the floor for kicked_ringdown and kicked_peak) gives a non-finite reading. That reading is refused at the kernel door; the reader itself never raises, guards or replaces it.
 
 ## The call table
 
@@ -262,7 +266,7 @@ A HOLD cell is the classes of (A_lo, A_hi, B) for the triple's readings (r0, r1,
 
 `[M]` must hold exactly these keys (`steering.parse_m`), or the settings are refused:
 
-- fixed words: `relation = "steering-path"`, `direction = "dial-coordinate"`, `provenance = "Steering"`, `origin_ruling = "2026-11-15"`, `across_sensors = "mean-after-reduce"` (a reader may declare its own: kicked_ringdown's and kicked_peak's is `"one-stream-frames"`), `across_reps = "mean"`, `class = "interval-vs-zero"`, `error = "replicate-se"`, `selection.find = "largest-min-abs-A"`;
+- fixed words: `relation = "steering-path"`, `direction = "dial-coordinate"`, `provenance = "Steering"`, `origin_ruling = "2026-11-15"`, `across_sensors = "mean-after-reduce"` (a reader may declare its own: kicked_ringdown's and kicked_peak's is `"one-stream-frames"`, steadiness's is `"min-after-reduce"`), `across_reps = "mean"`, `class = "interval-vs-zero"`, `error = "replicate-se"`, `selection.find = "largest-min-abs-A"`;
 - exactly one `reduce.<reader>` with that reader's words (see Readers), including its numeric words (kicked_ringdown: `kicked.band` and `kicked.fit`, [lo, hi) pairs with 0 ≤ lo < hi, `kicked.rate` > 0, `kicked.order` an int ≥ 1, `kicked.floor` > 0; kicked_peak: `kicked.search` and `kicked.fit`, [lo, hi) pairs with 0 ≤ lo < hi, `kicked.width` > 0, and `kicked.rate`, `kicked.order` and `kicked.floor` as for kicked_ringdown);
 - optionally, the escalation group `escalate.level` (a finite number > 0), `escalate.rows` (an int ≥ 1), `keeps.escalate` and `discards.escalate`, all four or none, and `escalate.row` (`"mean"`, `"rms"` or `"peak-band-rms"`, the last only under a reader with `search`, `width` and `rate` words; kicked_ringdown requires `"rms"`, and kicked_peak takes `"rms"` or `"peak-band-rms"`);
 - exactly one of `resolution.z`, a finite number > 0, or `resolution.confidence`, the float 0.95, which is resolved once to the Student t quantile for n_rep - 1 degrees of freedom (the table covers 1 to 30, so n_rep ≤ 31); and `n_rep`, an int ≥ 2;
@@ -349,16 +353,16 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `compass/interpret.py` | the plain-language rendering of a log | 69 | 200 |
 | `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
 | `compass/log.py` | the one writer of the run log | 44 | 120 |
-| `compass/navigator.py` | the pure decision step and the one I/O loop | 191 | 350 |
-| `compass/readers.py` | the five readers, the escalation reading, the probe and the reply hash | 118 | 200 |
+| `compass/navigator.py` | the pure decision step and the one I/O loop | 193 | 350 |
+| `compass/readers.py` | the six readers, the escalation reading, the probe and the reply hash | 123 | 200 |
 | `compass/replay.py` | recompute a log's decisions, and the one record door | 62 | 100 |
-| `compass/settings.py` | the settings parse, run-id check and viability check | 113 | 150 |
+| `compass/settings.py` | the settings parse, run-id check and viability check | 114 | 150 |
 | `compass/steering.py` | the one door to the kernel, `M`, the cells and the level class | 109 | 120 |
 | `compass/tables.py` | the alphabet and every total table | 65 | 150 |
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
 | `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
 | `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **1070** | **2000** |
+| **compass total** | | **1078** | **2000** |
 
 | tool | purpose | code lines | cap |
 |---|---|---|---|
@@ -366,7 +370,7 @@ The module map and its size budget. Code lines are counted by `tools/loc.py` (li
 | `tools/nullshare.py` | the null check | 32 | 35 |
 | `tools/nearness.py` | the nearness readout | 79 | 140 |
 
-The tests total 1270 code lines, and `tests/mutants.toml` holds 115 mutant rows.
+The tests total 1348 code lines, and `tests/mutants.toml` holds 120 mutant rows.
 
 ## Status
 

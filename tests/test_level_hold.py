@@ -1,10 +1,11 @@
-"""Level-HOLD tests LH1-LH16: a declared reference (prime, target, tolerance, direction) in [hold] makes HOLD read one probe per step
+"""Level-HOLD tests LH1-LH21: a declared reference (prime, target, tolerance, direction) in [hold] makes HOLD read one probe per step
 and class it against target +- tolerance (steering.level). On the navigator test fixture (the fluct reader), with probes made by hand
 (LH1-LH4, LH7-LH16) and through a recording channel whose plant answers a reading that rises with tick (LH5, LH6).
 LH4, LH7, LH8, LH13, LH14: an escalation in a level HOLD, primed or not, re-enters HOLD margin ticks below the tick that tipped.
 LH15, LH16: a level scan drops the probes it could not evaluate; no candidate with such a probe says refused (CANT_TELL).
 LH3, LH9-LH12: an overlap is "flat", which under flat_advances_streak = false holds the no-signal streak and breaks the stay run, and
 under the default true is a no-signal.
+LH17-LH21: find.several = "span" hands a level scan with several candidates to HOLD as one span; the default "end" ends it as before.
 """
 import dataclasses, io, json, math, pathlib, sys, tomllib
 
@@ -165,6 +166,54 @@ def lh16():
     return [(t, st.said, st.c, st.lo, st.hi) for st, t in got] == [("go", "bracket", 832, 768, 896), ("go", "bracket", 512, 448, 576)]
 
 
+def scan(s, probes):
+    """The (terminal, state) of one level scan over `probes`, as the fields a test compares."""
+    st, t = navigator.decide(navigator.start(s), navigator.cells_of("FIND", s.m, probes, s.reference))
+    return t, st.key, st.c, st.lo, st.hi, st.said
+
+
+def with_several(word, direction=-1):
+    d = declaration(direction=direction)
+    d["find"]["several"] = word
+    return settings.build(d)
+
+
+def lh17():
+    # direction +1, crossings at cells 7-8 and 9-10: "span" hands HOLD the whole span, the default ends the session
+    probes = [BELOW] * 8 + [ABOVE, BELOW] + [ABOVE] * 7
+    got = scan(with_several("span", 1), probes)
+    return got[0] == "go" and got[2:] == (544, 448, 640, "bracket") and scan(with_several("end", 1), probes)[0] == "NO_ONSET"
+
+
+def lh18():
+    # with fewer than two candidates "span" and the default are the same
+    cases = ([ABOVE] * 8 + [BELOW] * 9, [ABOVE] * 17, [MISSING] * 17, [ABOVE] * 8 + [MISSING] + [BELOW] * 8)
+    same = all(scan(with_several("span"), p) == scan(with_several("end"), p) for p in cases)
+    return same and [scan(with_several("span"), p)[0] for p in cases] == ["go", "NO_ONSET", "CANT_TELL", "go"]
+
+
+def lh19():
+    # an in-band run and a separate crossing: the span covers both
+    got = scan(with_several("span"), [INSIDE] * 2 + [ABOVE] * 5 + [BELOW] * 10)
+    return got[0] == "go" and got[2:] == (224, 0, 448, "bracket") and scan(with_several("end"), [INSIDE] * 2 + [ABOVE] * 5 + [BELOW] * 10)[0] == "NO_ONSET"
+
+
+def lh20():
+    # the key is optional and "end" is its default; any other value is refused
+    d = declaration()
+    plain, end = settings.build(d), with_several("end")
+    bad = [with_several(v) for v in ("both", 1, [])]
+    return (dataclasses.replace(plain, block=None) == dataclasses.replace(end, block=None) and plain.several == "end" and with_several("span").several == "span"
+            and all(isinstance(b, tables.Refused) and b.terminal == "REFUSED_SETTINGS" for b in bad))
+
+
+def lh21():
+    # the queue settings, version 6: version 4's file with find.several = "span" and nothing else changed
+    v6, v4 = (settings.build(tomllib.loads((ROOT / f"settings/queue/{v}/queue.toml").read_text())) for v in ("v6", "v4"))
+    return (not isinstance(v6, tables.Refused) and v6.several == "span" and v4.several == "end"
+            and dataclasses.replace(v6, block=None, several="end") == dataclasses.replace(v4, block=None))
+
+
 class Rising:
     """Scripted replies: a fluct window whose variance is 0.5 + 0.5 u (u the dial coordinate, -1 .. 1): the reading rises with tick."""
 
@@ -222,7 +271,7 @@ def lh6():
 bad = 0
 for name, check in (("LH1", lh1), ("LH2", lh2), ("LH3", lh3), ("LH4", lh4), ("LH5", lh5), ("LH6", lh6), ("LH7", lh7), ("LH8", lh8),
                     ("LH9", lh9), ("LH10", lh10), ("LH11", lh11), ("LH12", lh12), ("LH13", lh13), ("LH14", lh14),
-                    ("LH15", lh15), ("LH16", lh16)):
+                    ("LH15", lh15), ("LH16", lh16), ("LH17", lh17), ("LH18", lh18), ("LH19", lh19), ("LH20", lh20), ("LH21", lh21)):
     ok = check()
     print(("ok " if ok else "FAIL ") + name)
     bad += not ok

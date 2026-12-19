@@ -803,3 +803,38 @@ file = "compass/readers.py"
 old = "band_rows(x, peak_band(x, w[\"search\"], w[\"width\"], w[\"rate\"]), w[\"rate\"])"
 new = "band_rows(x, w[\"search\"], w[\"rate\"])"
 tests = ["tests/test_tip_band.py"]
+
+[[mutant]]
+name = "steadiness-mean-across-sensors"   # SD1: the mean across sensors instead of the least steady one
+file = "compass/readers.py"
+old = "np.min(x.mean(axis=0) ** 2"
+new = "np.mean(x.mean(axis=0) ** 2"
+tests = ["tests/test_steadiness.py"]
+
+[[mutant]]
+name = "steadiness-mean-not-squared"   # SD1, SD2, SD3: the reading carries the sensor's unit
+file = "compass/readers.py"
+old = "np.min(x.mean(axis=0) ** 2"
+new = "np.min(x.mean(axis=0)"
+tests = ["tests/test_steadiness.py"]
+
+[[mutant]]
+name = "level-several-first"   # LH17: under "span" the span is the first candidate only
+file = "compass/navigator.py"
+old = "(min(x for x, _ in cands), max(y for _, y in cands))"
+new = "cands[0]"
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-several-crossings-only"   # LH19: the in-band runs are left out of the candidates
+file = "compass/navigator.py"
+old = "cands = runs + ["
+new = "cands = ["
+tests = ["tests/test_level_hold.py"]
+
+[[mutant]]
+name = "level-several-ignored"   # LH17, LH19: "span" ends the session as "end" does
+file = "compass/navigator.py"
+old = "\"span\": lambda cands: (\"bracket\", (min(x for x, _ in cands), max(y for _, y in cands)))"
+new = "\"span\": lambda cands: (\"none\", None)"
+tests = ["tests/test_level_hold.py"]

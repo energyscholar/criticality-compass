@@ -35,6 +35,7 @@ class Rules:
     table: dict
     margin: int = 64
     reference: tuple | None = None      # a level HOLD's (prime, target, tolerance, direction); None: the peak HOLD
+    several: str = "end"                # what a level scan does with several candidates: a key of SEVERAL
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ def start(s):
     table = tables.phase_table(s.L, s.S, s.flat_advances, s.axis)
     prime = (s.reference or (None,))[0]
     key = {True: ("FIND",), False: tables.hold(0, 0)}[prime is None]
-    return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table, s.margin, s.reference), key, c=prime)
+    return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table, s.margin, s.reference, s.several), key, c=prime)
 
 
 def ticks(state):
@@ -94,9 +95,13 @@ def _below(state, nxt, cells):
 
 # A level scan (a reference declared, no prime): each probe's level class (steering.level). The probes it could not evaluate are
 # dropped (DROPS["LEVEL"]); over the rest, exactly one candidate, an in-band run of probes or one crossing of adjacent probes in the
-# declared direction, is the span HOLD starts at. Several is `none`; none is `none` when every probe was evaluated, and `refused` when
+# declared direction, is the span HOLD starts at. Several is `none` under find.several = "end" and, under "span", the span from the
+# smallest lower tick to the largest upper tick of all the candidates (where HOLD starts, not a claim about the onset); none is `none` when every probe was evaluated, and `refused` when
 # one was not (the scan did not resolve every edge, so it cannot say NO_ONSET).
 LEVEL_CROSSINGS = {-1: ("above", "below"), 1: ("below", "above")}      # direction: the reading's sign of change with tick
+
+
+SEVERAL = {"end": lambda cands: ("none", None), "span": lambda cands: ("bracket", (min(x for x, _ in cands), max(y for _, y in cands)))}
 
 
 def _level_found(state, cells):
@@ -105,7 +110,7 @@ def _level_found(state, cells):
     runs = list(zip([x for x, a, b in zip(t, (None, *k), k) if a != "inside" == b], [x for x, a, b in zip(t, k, (*k[1:], None)) if a == "inside" != b]))
     cands = runs + [(x, y) for x, y, a, b in zip(t, t[1:], k, k[1:]) if (a, b) == LEVEL_CROSSINGS[state.rules.reference[3]]]
     nothing = {True: "refused", False: "none"}[tables.NOT_EVALUATED in cells.code]
-    return {0: lambda: (nothing, None), 1: lambda: ("bracket", cands[0]), 2: lambda: ("none", None)}[min(len(cands), 2)]()
+    return {0: lambda: (nothing, None), 1: lambda: ("bracket", cands[0]), 2: lambda: SEVERAL[state.rules.several](cands)}[min(len(cands), 2)]()
 
 
 LEVEL_SCAN = {**SCAN, tuple: _level_found}

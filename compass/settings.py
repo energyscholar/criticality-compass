@@ -3,7 +3,7 @@
 Reads  : the settings file's text (TOML) and, for `ready`, the plant's hello. Writes: nothing.
 Returns: a `Settings`, or a Refused value whose terminal is REFUSED_SETTINGS and whose sentence says why. Nothing here raises.
 Tables : [line] T, a, b (the two corners, box coordinates, one per dial), primary (the dial whose coordinate strictly increases with
-         tick), null_check; [follow] dial (optional: the secondary dial of a follow axis), steps (optional, 1..1024, default 16: its J, needs dial); [find] scan_points; [hold] move, L, S,
+         tick), null_check; [follow] dial (optional: the secondary dial of a follow axis), steps (optional, 1..1024, default 16: its J, needs dial); [find] scan_points, several (optional, "end" or "span", default "end": what a level scan does with more than one candidate); [hold] move, L, S,
          flat_advances_streak, g_div (16 or 32, default 32), margin (ticks, default 64); [read] w, w_settle, n_kicks, amp; [budget] min_hold, min_follow; [log] mode; [M] (parsed by steering).
          Every key is required except the defaults below and [follow]; no other key may appear. n_rep and z live only in [M].
 Rules  : T is a multiple of 64 (d = T/16, its half and g = T/g_div are whole ticks); w is a multiple of n_kicks + 1 (every kick time is a
@@ -52,6 +52,7 @@ class Settings:
     block: dict          # the parsed file, for the log header
     margin: int = 64     # HOLD after an escalation in a scan starts this many ticks below the last quiet scan tick
     reference: tuple | None = None      # a level HOLD's (prime or None, target, tolerance, direction); None: the peak HOLD
+    several: str = "end"                # a level scan with several candidates: "end" says none, "span" hands HOLD the whole span
 
 
 def _count(lo):
@@ -67,7 +68,7 @@ def _corner(v):
 
 
 KEYS = {"line.T": _count(64), "line.a": _corner, "line.b": _corner, "line.primary": _count(0), "line.null_check": _flag,
-        "find.scan_points": lambda v: type(v) is int and v == 17, "hold.move": _count(1), "hold.L": _count(1), "hold.S": _count(1),
+        "find.scan_points": lambda v: type(v) is int and v == 17, "find.several": lambda v: v in ("end", "span"), "hold.move": _count(1), "hold.L": _count(1), "hold.S": _count(1),
         "hold.flat_advances_streak": _flag, "hold.g_div": lambda v: type(v) is int and v in (16, 32), "hold.margin": _count(0), "read.w": _count(2), "read.w_settle": _count(1), "read.n_kicks": _count(1),
         "read.amp": lambda v: type(v) in (int, float) and math.isfinite(v) and abs(v) <= 1, "budget.min_hold": _count(10),
         "budget.min_follow": _count(2), "log.mode": lambda v: v in log.MODES}
@@ -75,7 +76,7 @@ OPTIONAL = {"follow.dial": _count(0), "follow.steps": lambda v: type(v) is int a
             "hold.tolerance": lambda v: type(v) in (int, float) and math.isfinite(v) and v > 0, "hold.direction": lambda v: type(v) is int and v in (-1, 1)}
 LEVEL = {"hold.target", "hold.tolerance", "hold.direction"}      # a level HOLD's words, declared together or not at all
 RAW_LOGS = {"one-stream-frames": ("io", "trace")}                # rows that are raw samples never ride in a log
-DEFAULTS = {"line.null_check": False, "hold.flat_advances_streak": True, "hold.g_div": 32, "hold.margin": 64, "budget.min_hold": 10, "budget.min_follow": 2, "log.mode": "steps"}
+DEFAULTS = {"line.null_check": False, "find.several": "end", "hold.flat_advances_streak": True, "hold.g_div": 32, "hold.margin": 64, "budget.min_hold": 10, "budget.min_follow": 2, "log.mode": "steps"}
 
 
 def _refused(sentence):
@@ -134,7 +135,7 @@ def _settings(flat, d):
     return _then(steering.parse_m(d.get("M")), lambda m: Settings(
         flat["line.T"], flat["line.a"], flat["line.b"], flat["line.primary"], flat["line.null_check"], flat["axis"], flat["J"], flat["f"],
         flat["hold.move"], flat["hold.L"], flat["hold.S"], flat["hold.flat_advances_streak"], flat["read.w"], flat["read.w_settle"],
-        flat["read.n_kicks"], float(flat["read.amp"]), flat["budget.min_hold"], flat["budget.min_follow"], flat["log.mode"], flat["hold.g_div"], m, d, flat["hold.margin"], reference))
+        flat["read.n_kicks"], float(flat["read.amp"]), flat["budget.min_hold"], flat["budget.min_follow"], flat["log.mode"], flat["hold.g_div"], m, d, flat["hold.margin"], reference, flat["find.several"]))
 
 
 def build(d):

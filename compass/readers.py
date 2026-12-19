@@ -1,12 +1,12 @@
-"""readers.py - the five readers, the probe and the reply hash.
+"""readers.py - the six readers, the probe and the reply hash.
 
 Reads  : one measure read's window y, as the wire returns it: w rows (samples) of m floats (sensors). Writes: nothing.
-Returns: a SLOWING reading, larger = slower, as one float. A window the reduction cannot fit gives a non-finite float; that is a
+Returns: a SLOWING reading, larger = slower, as one float (steadiness alone is a level reading, for a level HOLD). A window the reduction cannot fit gives a non-finite float; that is a
          value, and the kernel door in steering.py refuses it (it is never raised, guarded or replaced here).
 Each reader reduces every sensor's window first, then takes the mean across the m sensors ([M] across_sensors = "mean-after-reduce"),
 except kicked_ringdown and kicked_peak, whose rows are frames: each row is m consecutive raw samples of one microphone
-("one-stream-frames").
-Drive  : each reader's measure read carries its own drive (`Reader.drive`): empty for fluct and memory; for response, a kick train
+("one-stream-frames"), and steadiness, which takes the min across the sensors ("min-after-reduce").
+Drive  : each reader's measure read carries its own drive (`Reader.drive`): empty for fluct, memory and steadiness; for response, a kick train
          in which every kick drives all k actuators at once at one declared amplitude (wire contract J12). Settle reads carry an
          empty drive for every reader: they only let the set settle and never steer.
 `probe(vs)` is the ONE place the n_rep readings of a probe become (v, e): v their mean ([M] across_reps = "mean") and e their
@@ -67,6 +67,19 @@ def memory(y, n_kicks):
     d = d - d.mean(axis=0)
     with np.errstate(divide="ignore", invalid="ignore"):
         return float(np.mean(np.sum(d[:-1] * d[1:], axis=0) / np.sum(d * d, axis=0)))
+
+
+# steadiness: per sensor, mean^2 / mean square of the window (1 / (1 + CV^2), CV the coefficient of variation), then the min across
+# sensors, so the least steady sensor gives the reading whatever the order the sensors come in. It is in [0, 1] and has no unit.
+# It is a LEVEL reading, not a peak: a one-signed sensor that keeps returning to zero reads low, one held at a level reads 1.
+# A window whose every sample is zero is 0/0: a non-finite reading, refused at the door.
+# [M] reduce.steadiness = "squared-mean-over-mean-square", across_sensors = "min-after-reduce"
+#   keeps    : "the squared mean of each sensor's measure read over its mean square"
+#   discards : "the sensor's scale and unit, the sample order, and every moment above the second"
+def steadiness(y, n_kicks):
+    x = _sensors(y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return float(np.min(x.mean(axis=0) ** 2 / np.mean(x * x, axis=0)))
 
 
 def kick_times(w, n_kicks):
@@ -239,11 +252,13 @@ class Reader:
 
 # The other across-probe items' keeps/discards text (each carries its own, of at most 120 characters):
 #   across_sensors "mean-after-reduce": keeps "the mean over sensors of each sensor's reduced reading"; discards "which sensor gave which"
+#   across_sensors "min-after-reduce":  keeps "the smallest of the sensors' reduced readings"; discards "which sensor gave it, and the others"
 #   across_reps "mean":                 keeps "the mean of the n_rep measure-read readings"; discards "their order"
 #   class "interval-vs-zero":           keeps "whether [a - z s, a + z s] lies above, below or across zero"; discards "the size of a"
 READERS = {
     "fluct": Reader(fluct, _undriven, 0, {"reduce.fluct": "variance"}),
     "memory": Reader(memory, _undriven, 0, {"reduce.memory": "lag1-autocorrelation"}),
+    "steadiness": Reader(steadiness, _undriven, 0, {"reduce.steadiness": "squared-mean-over-mean-square", "across_sensors": "min-after-reduce"}),
     "response": Reader(response, _kick_train, 1, {"reduce.response": "negative-recovery-rate", "drive": "all-actuators"}),
     "kicked_ringdown": Reader(kicked_ringdown, _kick_train, 1, {"reduce.kicked_ringdown": "ringdown-envelope-decay", "drive": "all-actuators",
                               "across_sensors": "one-stream-frames", "escalate.row": "rms"}, K_WORDS, _k_fits),
