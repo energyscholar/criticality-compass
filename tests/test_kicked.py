@@ -1,5 +1,5 @@
 """Kicked ring-down tests KR1-KR5: the K reader on constructed frames (KR1, KR2), its words and their fit (KR3), the frame-row log
-refusal (KR4) and the rms escalation row (KR5). The fixture tests/kicked.toml is a copy of settings/shakedown/v7/howl.toml.
+refusal (KR4) and the rms escalation row (KR5). The fixture tests/kicked.toml is a level-HOLD howl declaration on the kicked ring-down reader.
 
 A frame row is 256 consecutive samples of one microphone; the reader treats the read, in row order, as one stream.
 """

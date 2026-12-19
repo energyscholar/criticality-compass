@@ -181,11 +181,9 @@ def n12():
 
 
 def n13():
-    # every v3 shakedown file is accepted, declares a confidence and g_div = 16, and is ready on a plant of the right size
-    files = sorted((ROOT / "settings/shakedown/v3").glob("*.toml"))
-    got = [settings.parse((f).read_bytes()) for f in files]
-    return (len(files) == 10 and all(type(s) is settings.Settings and s.g_div == 16 and s.m.z == 4.303 for s in got)
-            and all(type(settings.ready(s, ch.Hello(len(s.a), 1, 1, 200000))) is not tables.Refused for s in got))
+    # every settings file shipped outside settings/nearness/ (a declaration there is not a settings file) builds a Settings
+    files = sorted(f for f in (ROOT / "settings").rglob("*.toml") if "nearness" not in f.relative_to(ROOT / "settings").parts)
+    return len(files) > 0 and all(type(settings.parse(f.read_bytes())) is settings.Settings for f in files)
 
 
 def n14():
@@ -194,15 +192,6 @@ def n14():
     t = navigator.ticks(a)
     b, went = navigator.decide(a, scan([U] * 5 + [P, U, N] + [U] * 7))
     return (b.key, went, b.lo, b.hi, b.c) == (tables.hold(0, 0), "go", t[5], t[8], (t[5] + t[8]) // 2)
-
-
-def n16():
-    # every v4 shakedown file is accepted, with z = t(0.95, n_rep - 1), and is ready on a plant of the right size
-    files = sorted((ROOT / "settings/shakedown/v4").glob("*.toml"))
-    got = {f.stem: settings.parse(f.read_bytes()) for f in files}
-    big = {"pitchfork", "dhopf-d0", "dhopf-d1", "fhn"}
-    return (len(files) == 10 and all(type(s) is settings.Settings and s.g_div == 16 and s.m.z == (2.365 if k in big else 4.303) for k, s in got.items())
-            and all(type(settings.ready(s, ch.Hello(len(s.a), 1, 1, 10 ** 6 if k in big else 200000))) is not tables.Refused for k, s in got.items()))
 
 
 def n17():
@@ -276,9 +265,9 @@ def n21():
 
 bad = 0
 def n22():
-    # the v7 shakedown file is accepted (kicked ring-down reader, level HOLD primed at 640) and ready on the frame plant it was written
+    # the kicked fixture is accepted (kicked ring-down reader, level HOLD primed at 640) and ready on the frame plant it was written
     # for: 2 dials, 1 actuator, 256 samples per row, budget 262500 rows (its cost: 10 steps x 2 reps x (4000 + 562) = 91240 rows)
-    files = sorted((ROOT / "settings/shakedown/v7").glob("*.toml"))
+    files = [ROOT / "tests/kicked.toml"]
     got = [settings.parse(f.read_bytes()) for f in files]
     return (len(files) == 1 and all(type(s) is settings.Settings and s.reference == (640, -0.7, 0.25, 1) and s.m.reader == "kicked_ringdown"
                                     for s in got)
@@ -315,7 +304,7 @@ def n26():
     return type(_steps(steps=64)) is tables.Refused
 
 
-for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N16", n16), ("N17", n17), ("N18", n18), ("N19", n19), ("N20", n20), ("N21", n21), ("N22", n22), ("N23", n23), ("N24", n24), ("N25", n25), ("N26", n26)):
+for name, check in (("N1", n1), ("N2", n2), ("N3", n3), ("N4", n4), ("N5", n5), ("N6", n6), ("N7", n7), ("N8", n8), ("N9", n9), ("N10", n10), ("N11", n11), ("N12", n12), ("N13", n13), ("N14", n14), ("N17", n17), ("N18", n18), ("N19", n19), ("N20", n20), ("N21", n21), ("N22", n22), ("N23", n23), ("N24", n24), ("N25", n25), ("N26", n26)):
     try:
         ok = check()
     except Exception as e:

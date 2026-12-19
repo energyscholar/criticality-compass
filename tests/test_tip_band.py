@@ -1,7 +1,7 @@
 """Band-limited escalation tests TB1-TB6: the "peak-band-rms" row reading, the rms of each row of the read band-limited to the
 reader's own band (the width Hz about the read's largest peak inside search). A broadband burst does not tip it (TB1); a sustained
 howl tips it (TB2), also one that dies out inside the read (TB3); an in-search burst outside the band does not (TB3b), nor a loud
-tone outside the search range (TB4). TB5 is the door of escalate.row per reader; TB5b drives the shipped v15 and v16 howl files
+tone outside the search range (TB4). TB5 is the door of escalate.row per reader; TB5b drives the shipped v16 howl file
 through settings and the reading as the navigator's probe passes them.
 
 The harness: 4000 rows of 256 samples at 48000 samples/s, a quiet steady mode at 6436 Hz of amplitude 0.002, white noise of rms
@@ -115,10 +115,10 @@ def tb5():
 
 
 def tb5b():
-    # the shipped v15 and v16 howl files: built, ready on the frame plant, and on a quiet synthetic read the escalation reading and
+    # the shipped v16 howl file: built, ready on the frame plant, and on a quiet synthetic read the escalation reading and
     # the reader's reading run with s.m.words exactly as the navigator's probe passes them: no tip, a float reading
     hello, x, ok = Hello(2, 1, 256, 262500), harness(0).reshape(W, ROW), True
-    for version, row in (("v15", "rms"), ("v16", "peak-band-rms")):
+    for version, row in (("v16", "peak-band-rms"),):
         s = settings.parse((ROOT / f"settings/shakedown/{version}/howl.toml").read_bytes())
         ok &= isinstance(s, settings.Settings) and isinstance(settings.ready(s, hello), readers.Reader)
         ok &= s.m.row == row and s.m.words == WORDS

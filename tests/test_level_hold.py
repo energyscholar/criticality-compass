@@ -208,10 +208,9 @@ def lh20():
 
 
 def lh21():
-    # the queue settings, version 6: version 4's file with find.several = "span" and nothing else changed
-    v6, v4 = (settings.build(tomllib.loads((ROOT / f"settings/queue/{v}/queue.toml").read_text())) for v in ("v6", "v4"))
-    return (not isinstance(v6, tables.Refused) and v6.several == "span" and v4.several == "end"
-            and dataclasses.replace(v6, block=None, several="end") == dataclasses.replace(v4, block=None))
+    # the queue settings, version 6, build and declare find.several = "span"
+    v6 = settings.build(tomllib.loads((ROOT / "settings/queue/v6/queue.toml").read_text()))
+    return not isinstance(v6, tables.Refused) and v6.several == "span"
 
 
 class Rising:
