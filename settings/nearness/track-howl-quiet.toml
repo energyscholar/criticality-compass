@@ -1,0 +1,19 @@
+# The tracked edge's declaration for a howl run (quiet, kick factor 1): `python3 tools/track.py LOG THIS_FILE`.
+reader = "kicked_peak"     # the log's reader; a log read by another reader prints NOT EVALUATED
+slope = 0.0126             # 1/s per tick: pooled within-run least squares over the scan probes with K < 3
+read_sd = 0.29            # 1/s: scatter of one read; fitted by maximum likelihood on 43 runs over six nights
+q = 1.16                   # ticks^2/s: the edge's random walk; fitted by maximum likelihood on 43 runs over six nights.
+                           # One q serves both levels; when loud, the stated error is about a quarter too wide.
+k_max = 3.0                # 1/s: a probe whose mean K is not below this is not used
+
+[keeps]
+edge = "the place where a straight K reaches zero, with an error that allows for drift"
+start = "the middle of the line, with variance T squared"
+
+[discards]
+curvature = "curvature of K, which is large in the scan, so the error is checked only for HOLD probes after the third"
+drift = "any steady rate of drift"
+side = "which side of the edge the system is on"
+hot_probes = "every probe whose mean K is not below k_max"
+bad_reads = "every non-finite or tipped read, and what a tip says about the edge"
+reads = "the order of the reads and their own scatter"

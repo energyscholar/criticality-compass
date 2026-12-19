@@ -866,3 +866,38 @@ file = "tools/nullshare.py"
 old = 'if first is None or recs[first][1] != "FIND":'
 new = "if first is None:"
 tests = ["tests/test_packaging.py"]
+
+[[mutant]]
+name = "track-n-dropped"          # TR1, TR2: the read count is dropped from the probe's variance S
+file = "tools/track.py"
+old = 'd["read_sd"] ** 2 / n if used else None'
+new = 'd["read_sd"] ** 2 if used else None'
+tests = ["tests/test_track.py"]
+
+[[mutant]]
+name = "track-no-drift"          # TR1, TR2, TR3: the drift term q (t - t_prev) is left out
+file = "tools/track.py"
+old = 'V0 = V + d["q"] * (t - tp) if used and tp is not None else V'
+new = "V0 = V"
+tests = ["tests/test_track.py"]
+
+[[mutant]]
+name = "track-tip-as-zero"          # TR4: a "t" read is counted as a rate of zero, not skipped
+file = "tools/track.py"
+old = "rate(READ.get(r[4], r[4]))"
+new = 'rate({**READ, "t": 0.0}.get(r[4], r[4]))'
+tests = ["tests/test_track.py"]
+
+[[mutant]]
+name = "track-no-restart"          # TR5: a change of follow index no longer starts the state again
+file = "tools/track.py"
+old = "if ix != idx:"
+new = "if False:"
+tests = ["tests/test_track.py"]
+
+[[mutant]]
+name = "track-v-not-reduced"          # TR1, TR2: a probe does not reduce the edge's variance
+file = "tools/track.py"
+old = 'E1, V1 = (E + G * f, V0 - G * d["slope"] * V0) if used else (E, V)'
+new = 'E1, V1 = (E + G * f, V0) if used else (E, V)'
+tests = ["tests/test_track.py"]

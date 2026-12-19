@@ -343,6 +343,10 @@ A null-check line (`null_check = true`) has equal corners, so every probe sits a
 
 The declaration is a TOML file beside the settings (`settings/nearness/`), not an `[M]` word: it always names `reader` and `W`; `t0` (the zero-feedback dial position, in ticks) and `b_cal` ± `sigma_b` (the measured slope magnitude) are declared together or not at all, and without them C prints `NOT EVALUATED (no t0 declared)`. Every field that cannot be evaluated prints `NOT EVALUATED` with its interval class.
 
+## Tracked edge
+
+`python3 tools/track.py LOG DECLARATION` reads one steps-mode log and prints one line per HOLD probe: K, the place of the edge with its stated error, the distance to it in ticks (positive when the edge is above the probe's tick), and z, the surprise of the probe's reading before it was used. It is a declared report: no kernel operator is evaluated, and it steers nothing, so nothing it prints reaches the navigator and the log and the live path are unchanged. The edge is a random walk: each probe whose mean K is below the declared `k_max` moves the estimate and shrinks its variance, and the variance grows with the time since the previous probe. A change of follow index starts the estimate again. A probe with no finite read, or with K not below `k_max`, is printed as "not used". Three last lines give the scatter of the reads (declared, expected, and the run's own) and the share of |z| < 2 and |z| < 1 with the sd of z over the HOLD probes, all and after the third. It cannot tell which side of the edge the system is on. Its stated error is checked for HOLD probes after the third: in the scan the line of K against tick is curved, and the first HOLD lines carry that. The declarations `settings/nearness/track-howl-quiet.toml` and `track-howl-loud.toml` hold the slope, the read scatter, the drift rate `q` and `k_max`, with what each keeps and discards.
+
 ## Wire contract
 
 `docs/wire-contract.md` is the only agreement between the instrument and a plant, and it is the authority; this is a summary. It is line-delimited JSON over a byte stream; requests and replies alternate, and the instrument speaks first. There are four requests: `hello`, `set`, `read` and `bye`. A `read` runs the plant forward w samples with an optional kick drive and returns the m sensors' samples and the budget spent. There are exactly two refusal words: `budget` (a read past the remaining budget) and `malformed` (anything else). No message can carry truth, state, names, units or a reset. Both sides compute a sha256 over every reply line, and the instrument writes it in its O record.
@@ -352,7 +356,7 @@ The declaration is a TOML file beside the settings (`settings/nearness/`), not a
 - `python3 tests/run.py` runs every `tests/test_*.py` script and prints `ok NAME` or `FAIL NAME`; it exits 1 on any failure.
 - `python3 tests/mutants.py` applies each row of `tests/mutants.toml` to a temporary copy of the tree (`compass/`, `tests/`, `tools/`, `docs/`, `settings/` and `pyproject.toml`) and expects the named tests to turn RED. A mutant row names a file, an `old` text, its `new` replacement and the test scripts that must catch it. A row whose `old` text is absent is BROKEN; one whose tests stay green SURVIVED. It exits 0 only when every row is RED.
 - `python3 tests/mutants.py --self` checks the runner itself on a one-file tree.
-- `python3 tools/loc.py` prints, for each module of `compass/` and for the two tools that are capped, its branch sites, its disguised branches and its code lines, then the totals, the tests' code lines and the number of mutant rows.
+- `python3 tools/loc.py` prints, for each module of `compass/` and for the three tools that are capped, its branch sites, its disguised branches and its code lines, then the totals, the tests' code lines and the number of mutant rows.
 
 ## Budget
 
@@ -382,8 +386,9 @@ The module map and its branch budget. A branch site is counted from the syntax t
 | `tools/loc.py` | the branch and code-line counter | not capped | none |
 | `tools/nullshare.py` | the null check | 15 | 15 |
 | `tools/nearness.py` | the nearness readout | 11 | 11 |
+| `tools/track.py` | the tracked edge, read from a log | 48 | 48 |
 
-The tests total 1354 code lines, and `tests/mutants.toml` holds 124 mutant rows.
+The tests total 1466 code lines, and `tests/mutants.toml` holds 129 mutant rows.
 
 ## Status
 

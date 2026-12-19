@@ -55,7 +55,7 @@ def modules(root):
 
 if __name__ == "__main__":
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parent.parent)
-    files = sorted(root.joinpath("compass").rglob("*.py")) + [root / "tools/nearness.py", root / "tools/nullshare.py"]
+    files = sorted(root.joinpath("compass").rglob("*.py")) + [root / "tools/nearness.py", root / "tools/nullshare.py", root / "tools/track.py"]
     rows = [(str(f.relative_to(root)), branches(f), disguised(f), count(f)) for f in files]
     print("module branches disguised lines")
     print(*(" ".join(map(str, r)) for r in rows), sep="\n")

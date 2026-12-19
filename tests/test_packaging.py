@@ -1,4 +1,4 @@
-"""Packaging tests. X-branch: every compass module, and tools/nearness.py and tools/nullshare.py, has exactly as many branch sites
+"""Packaging tests. X-branch: every compass module, and tools/nearness.py, tools/nullshare.py and tools/track.py, has exactly as many branch sites
 (tools/loc.py `branches`, counted from the syntax tree) as its cap, and no disguised branch (`disguised`: a dict keyed only by True, False
 or None, or a tuple or list literal indexed by a non-constant). A module with no cap fails; a branch added or removed shows as a diff to the
 table. X-pkg: the packages in pyproject.toml are exactly the dotted package names under compass/. NS1: tools/nullshare.py gives p0 in [0.86, 0.91] for n_rep = 3, z = 2 (seeded, 10^5 draws; the delta
@@ -22,11 +22,11 @@ import loc, nullshare
 CAPS = {"compass/__init__.py": 0, "compass/_version.py": 0, "compass/kernel.py": 13, "compass/steering.py": 26, "compass/readers.py": 15,
         "compass/settings.py": 40, "compass/tables.py": 14, "compass/navigator.py": 32, "compass/log.py": 3, "compass/interpret.py": 13,
         "compass/replay.py": 30, "compass/cli.py": 11, "compass/wire/__init__.py": 0, "compass/wire/schema.py": 14, "compass/wire/channel.py": 27,
-        "tools/nearness.py": 11, "tools/nullshare.py": 15}
+        "tools/nearness.py": 11, "tools/nullshare.py": 15, "tools/track.py": 48}
 
 
 def xbranch():
-    got = {**loc.modules(ROOT), **{f: loc.branches(ROOT / f) for f in ("tools/nearness.py", "tools/nullshare.py")}}
+    got = {**loc.modules(ROOT), **{f: loc.branches(ROOT / f) for f in ("tools/nearness.py", "tools/nullshare.py", "tools/track.py")}}
     bad = [f"{m} {n} != {CAPS.get(m, 'no cap')}" for m, n in got.items() if n != CAPS.get(m, -1)]
     bad += [f"{m} has {loc.disguised(ROOT / m)} disguised" for m in got if loc.disguised(ROOT / m)]
     print("\n".join("  " + o for o in bad), end="\n" * bool(bad))
