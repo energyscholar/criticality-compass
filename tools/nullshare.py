@@ -1,7 +1,9 @@
 """nullshare.py - the null check on a degenerate line (README "Null check"): `python3 tools/nullshare.py LOG...`.
 
 share : the UNRES edges over all edges of the FIRST scan of each null-check log, its classes recomputed from the R records through
-        `readers.probe` and `steering.path` (K holds A values, not classes). A refused first scan has no edges and adds none.
+        `readers.probe` and `steering.path` (K holds A values, not classes). The first scan is the measure reads after the log's first P
+        record, when that is FIND, and before the next S or P record (the cut `tools/nearness.py` makes for a step). A log whose first P
+        record is not FIND has no first scan and counts (0, 0). A refused first scan has no edges and adds none.
 p0    : the pure-noise UNRES share for (n_rep, z): a seeded Monte Carlo of `draws` edges, each between two probes of n_rep standard
         normal readings, through the same probe and steering forms. One path carries every draw, so adjacent edges share a node:
         the share's expectation is the one-edge p0, and only its spread is touched.
@@ -25,11 +27,19 @@ def first_scan(text):
     that is not a log, is (None, "NO_HEADER")."""
     recs = replay.records(text) or ()
     head = next((r[1] for r in recs if r[0] == "H"), None)
-    return (lambda: (None, "NO_HEADER"), lambda: scan(recs, settings.build(head["settings"])))[head is not None]()
+    if head is None:
+        return None, "NO_HEADER"
+    return scan(recs, settings.build(head["settings"]))
 
 
 def scan(recs, s):
-    vs = [{"x": math.nan}.get(r[4], r[4]) for r in recs if r[0] == "R" and r[4] != "z"][: 17 * s.m.n_rep]      # FIND reads 17 probes
+    """(s, the code) of the first scan: the measure reads after the log's first P record, when that is FIND, and before the next S or P
+    record. A log whose first P record is not FIND (or that has none) has no first scan: its code is a str and counts (0, 0)."""
+    first = next((i for i, r in enumerate(recs) if r[0] == "P"), None)
+    if first is None or recs[first][1] != "FIND":
+        return s, "NO_FIRST_SCAN"
+    end = next((i for i, r in enumerate(recs) if i > first and r[0] in ("S", "P")), len(recs))
+    vs = [{"x": math.nan}.get(r[4], r[4]) for r in recs[first + 1:end] if r[0] == "R" and r[4] != "z"][: 17 * s.m.n_rep]      # FIND reads 17 probes
     return s, steering.path(s.m, [readers.probe(vs[i:i + s.m.n_rep]) for i in range(0, len(vs), s.m.n_rep)]).code
 
 
@@ -51,13 +61,13 @@ def threshold(p, edges):
 
 def verdict(unres, edges, m):
     """The result line; no edges, no verdict (and then there may be no m to take n_rep and z from)."""
-    return {True: lambda: "no edges: no verdict", False: lambda: line(unres, edges, m)}[edges == 0]()
+    return "no edges: no verdict" if edges == 0 else line(unres, edges, m)
 
 
 def line(unres, edges, m):
     p = p0(m.n_rep, m.z)
     return (f"share {unres}/{edges} = {unres / edges:.4f}; p0 {p:.4f} (n_rep {m.n_rep}, z {m.z}); threshold {threshold(p, edges):.4f};"
-            f" {('pass', 'reject')[unres / edges < threshold(p, edges)]}")
+            f" {'reject' if unres / edges < threshold(p, edges) else 'pass'}")
 
 
 if __name__ == "__main__":

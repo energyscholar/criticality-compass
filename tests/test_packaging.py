@@ -1,9 +1,12 @@
-"""Packaging tests. X-loc: every compass module is at or under its code-line cap, the total is at or under 2000, and tools/nullshare.py
-is at or under its cap of 35, and tools/nearness.py at or under its cap of 140. X-pkg: the packages in pyproject.toml are exactly the dotted package names under compass/. NS1: tools/nullshare.py gives p0 in [0.86, 0.91] for n_rep = 3, z = 2 (seeded, 10^5 draws; the delta
-audit measured 0.884), and the share of a constructed log counts only the UNRES edges of its first scan.
+"""Packaging tests. X-branch: every compass module, and tools/nearness.py and tools/nullshare.py, has exactly as many branch sites
+(tools/loc.py `branches`, counted from the syntax tree) as its cap, and no disguised branch (`disguised`: a dict keyed only by True, False
+or None, or a tuple or list literal indexed by a non-constant). A module with no cap fails; a branch added or removed shows as a diff to the
+table. X-pkg: the packages in pyproject.toml are exactly the dotted package names under compass/. NS1: tools/nullshare.py gives p0 in [0.86, 0.91] for n_rep = 3, z = 2 (seeded, 10^5 draws; the delta
+audit measured 0.884), and the share of a constructed log counts only the UNRES edges of its first scan, the reads between its first P record
+(FIND) and the next S or P record; a log whose first P record is not FIND counts (0, 0).
 
 Reads  : the tree this file sits in, through tools/loc.py, and tests/navigator.toml. Writes: `ok NAME` / `FAIL NAME` lines; exit 1 on any FAIL.
-Caps   : the README's module budget table. A module that is not in the table is itself a failure (nothing is unplanned).
+Caps   : the README's module table (branch sites). A module that is not in the table is itself a failure (nothing is unplanned).
 NS1's log: 17 probes of three equal readings (so every error is 0), the first five equal and the rest rising by 1, give 4 UNRES edges
 (A = 0 with no error is neither SIG+ nor SIG-) and 12 SIG+; a second scan of equal readings follows and must not be counted.
 NS2: a log with no H record counts as zero edges: share([headerless, t]) == share([t]), share([headerless]) == (0, 0), and the script run on
@@ -16,19 +19,18 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import loc, nullshare
 
-CAPS = {"compass/__init__.py": 0, "compass/_version.py": 1, "compass/kernel.py": 90, "compass/steering.py": 120, "compass/readers.py": 200,
-        "compass/settings.py": 150, "compass/tables.py": 150, "compass/navigator.py": 350, "compass/log.py": 120, "compass/interpret.py": 200,
-        "compass/replay.py": 100, "compass/cli.py": 120, "compass/wire/__init__.py": 0, "compass/wire/schema.py": 60, "compass/wire/channel.py": 120}
-TOTAL = 2000
+CAPS = {"compass/__init__.py": 0, "compass/_version.py": 0, "compass/kernel.py": 13, "compass/steering.py": 26, "compass/readers.py": 15,
+        "compass/settings.py": 40, "compass/tables.py": 14, "compass/navigator.py": 32, "compass/log.py": 3, "compass/interpret.py": 13,
+        "compass/replay.py": 30, "compass/cli.py": 11, "compass/wire/__init__.py": 0, "compass/wire/schema.py": 14, "compass/wire/channel.py": 27,
+        "tools/nearness.py": 11, "tools/nullshare.py": 15}
 
 
-def xloc():
-    mods = loc.modules(ROOT)
-    over = [f"{m} {n} > {CAPS.get(m, 'no cap')}" for m, n in mods.items() if n > CAPS.get(m, -1)]
-    over += [f"total {sum(mods.values())} > {TOTAL}"] * (sum(mods.values()) > TOTAL) + ["tools/nullshare.py > 35"] * (loc.count(ROOT / "tools/nullshare.py") > 35)
-    over += ["tools/nearness.py > 140"] * (loc.count(ROOT / "tools/nearness.py") > 140)
-    print("\n".join("  " + o for o in over), end="\n" * bool(over))
-    return not over
+def xbranch():
+    got = {**loc.modules(ROOT), **{f: loc.branches(ROOT / f) for f in ("tools/nearness.py", "tools/nullshare.py")}}
+    bad = [f"{m} {n} != {CAPS.get(m, 'no cap')}" for m, n in got.items() if n != CAPS.get(m, -1)]
+    bad += [f"{m} has {loc.disguised(ROOT / m)} disguised" for m in got if loc.disguised(ROOT / m)]
+    print("\n".join("  " + o for o in bad), end="\n" * bool(bad))
+    return not bad
 
 
 def xpkg():
@@ -41,8 +43,9 @@ def ns1():
     head = ["H", {"log": "compass-log/1", "mode": "steps", "settings": tomllib.loads((ROOT / "tests/navigator.toml").read_text())}]
     nodes = [0.0] * 5 + [float(i) for i in range(1, 13)] + [7.0] * 17
     reads = [r for i, v in enumerate(nodes) for rep in range(3) for r in (["R", 0, i, rep, "z", "ab"], ["R", 0, i, rep, v, "ab"])]
-    text = "".join(json.dumps(r) + "\n" for r in [head, ["P", "FIND", 0]] + reads)
-    return 0.86 <= nullshare.p0(3, 2.0) <= 0.91 and nullshare.share([text, text]) == (8, 32)
+    reads[6 * 17:6 * 17] = [["S", 16, "FIND", "inside", "stay", 0, 0]]      # the first scan ends after the reads of node 16, the 17th node
+    text, hold = ("".join(json.dumps(r) + "\n" for r in [head, ["P", phase, 0]] + reads) for phase in ("FIND", "HOLD"))
+    return 0.86 <= nullshare.p0(3, 2.0) <= 0.91 and nullshare.share([text, text]) == (8, 32) and nullshare.share([hold, hold]) == (0, 0)
 
 
 def ns2():
@@ -60,7 +63,7 @@ def ns2():
 
 
 bad = 0
-for name, check in (("X-loc", xloc), ("X-pkg", xpkg), ("NS1", ns1), ("NS2", ns2)):
+for name, check in (("X-branch", xbranch), ("X-pkg", xpkg), ("NS1", ns1), ("NS2", ns2)):
     try:
         ok = check()
     except Exception as e:

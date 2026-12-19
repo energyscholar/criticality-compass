@@ -26,14 +26,14 @@ READ = {"x": math.nan, "t": math.nan}         # a non-finite and a tipped measur
 SETTLE = {"z": math.nan}                      # a settle read: not a measure read, dropped from the step
 HEAD = "nearness C (a declared report; not the kernel's class projection C)"
 POLL = 10.0                                   # seconds between reads of a growing log
-warnings.simplefilter("ignore", RuntimeWarning)   # numpy warns on an empty or one-read mean; the class tables carry those cases
 
 
 def steps(recs, rate):
     """[(step, tick, [(read tick, K), ...]), ...] for every HOLD S record, in order."""
     out, reads = [], []
     for r in recs:
-        out += {True: lambda: [(r[1], r[5], reads)], False: list}[r[0] == "S" and r[2] == "HOLD"]()
+        if r[0] == "S" and r[2] == "HOLD":
+            out.append((r[1], r[5], reads))
         reads = {"R": lambda: reads + [(r[2], rate({**READ, **SETTLE}.get(r[4], r[4])))] * (r[4] != "z"), "S": list, "P": list}.get(r[0], lambda: reads)()
     return out
 
@@ -64,7 +64,7 @@ def nearness(tick, K, sK, d):
 
 
 def pm(v, e, f):
-    return {True: f"{v:{f}} ± {e:{f}}", False: f"{v:{f}} (error NOT EVALUATED)"}[bool(np.isfinite(e))]
+    return f"{v:{f}} ± {e:{f}}" if np.isfinite(e) else f"{v:{f}} (error NOT EVALUATED)"
 
 
 def by_class(cls, form, name):
@@ -83,10 +83,12 @@ def c_field(tick, K, sK, kc, d, reader):
 
 def line(step, tick, reads, window, z, d, reader):
     a = finite(reads)
-    p = readers.probe(a[:, 1])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)      # numpy warns on an empty or one-read mean; the class tables carry those cases
+        p = readers.probe(a[:, 1])
     kc = steering._class(p.v, p.e, z)
     e, se, bc = fit(window, z)
-    k = {True: lambda: f"K {pm(p.v, p.e, '.3f')} /s", False: lambda: "K NOT EVALUATED (no finite read)"}[len(a) > 0]()
+    k = f"K {pm(p.v, p.e, '.3f')} /s" if len(a) > 0 else "K NOT EVALUATED (no finite read)"
     tau = by_class(kc, ("SIG+", lambda: f"τ {pm(1 / p.v, p.e / p.v ** 2, '.3f')} s"), "τ")
     edge = by_class(bc, ("SIG-", lambda: f"edge {pm(e, se, '.1f')}, {pm(e - tick, se, '.1f')} ticks above"
                                          f" (pooled over {len(window)} reads, drift not included)"), "edge")
@@ -97,10 +99,10 @@ def render(text, d):
     """The header and one line per HOLD step of the complete records of `text`; (lines, ended) with ended True once O is logged."""
     recs = replay.records(text) or ()
     head = next((r[1] for r in recs if r[0] == "H"), None)
-    s = {True: lambda: settings.build(head["settings"]), False: lambda: None}[head is not None]()
+    s = settings.build(head["settings"]) if head is not None else None
     reader = getattr(getattr(s, "m", None), "reader", None)
     ended = any(r[0] == "O" for r in recs)
-    rows = {True: lambda: body(recs, s, d), False: lambda: [f"NOT EVALUATED (reader {reader} declares no decay rate)"]}[reader in RATE]()
+    rows = body(recs, s, d) if reader in RATE else [f"NOT EVALUATED (reader {reader} declares no decay rate)"]
     return [f"{HEAD}; reader {reader}; W {d['W']}"] + rows, ended
 
 
@@ -124,5 +126,7 @@ def follow(path, d, poll=POLL, out=lambda x: print(x, flush=True)):
 
 if __name__ == "__main__":
     decl = tomllib.loads(pathlib.Path(sys.argv[2]).read_text())
-    {True: lambda: follow(sys.argv[1], decl), False: lambda: print(*render(pathlib.Path(sys.argv[1]).read_text(), decl)[0], sep="\n")}[
-        "--follow" in sys.argv]()
+    if "--follow" in sys.argv:
+        follow(sys.argv[1], decl)
+    else:
+        print(*render(pathlib.Path(sys.argv[1]).read_text(), decl)[0], sep="\n")

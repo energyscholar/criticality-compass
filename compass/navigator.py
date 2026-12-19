@@ -54,7 +54,7 @@ def start(s):
     """The FIND state for these settings."""
     table = tables.phase_table(s.L, s.S, s.flat_advances, s.axis)
     prime = (s.reference or (None,))[0]
-    key = {True: ("FIND",), False: tables.hold(0, 0)}[prime is None]
+    key = ("FIND",) if prime is None else tables.hold(0, 0)
     return State(Rules(s.T, s.T // 16, s.T // s.g_div, s.move, s.J, table, s.margin, s.reference, s.several), key, c=prime)
 
 
@@ -62,7 +62,7 @@ def ticks(state):
     """The ticks of the probes the state reads next: the scan, the offset scan or the HOLD triple."""
     r = state.rules
     return {"FIND": lambda: [i * r.d for i in range(17)], "OFFSET": lambda: [r.d // 2 + i * r.d for i in range(16)],
-            "HOLD": lambda: {False: [state.c - r.g, state.c, state.c + r.g], True: [state.c]}[r.reference is not None]}[state.key[0]]()
+            "HOLD": lambda: [state.c] if r.reference is not None else [state.c - r.g, state.c, state.c + r.g]}[state.key[0]]()
 
 
 def _pairs(cells, phase):
@@ -72,12 +72,13 @@ def _pairs(cells, phase):
 
 
 def _found(state, cells):
-    """(event, bracket) of a scan that was evaluated: unresolved or none (no pair; unresolved when an edge is UNRES), or the selected candidate's span, a bracket when it is exactly 2d wide."""
+    """(event, bracket) of a scan that was evaluated: unresolved or none (no pair; unresolved when an edge is UNRES), or the selected
+    candidate's span, a bracket when it is exactly 2d wide."""
     t, a, pairs = ticks(state), cells.a, _pairs(cells, state.key[0])
     if not pairs:
-        return {True: "unresolved", False: "none"}["UNRES" in cells.code], None
+        return ("unresolved" if "UNRES" in cells.code else "none"), None
     i, k = max(pairs, key=lambda c: min(abs(a[c[0]]), abs(a[c[1]])))
-    return {True: "bracket", False: "wide"}[t[k + 1] - t[i] == 2 * state.rules.d], (t[i], t[k + 1])
+    return ("bracket" if t[k + 1] - t[i] == 2 * state.rules.d else "wide"), (t[i], t[k + 1])
 
 
 # a str code is NOT_EVALUATED (a reading refused at the door, or not evaluated by a level HOLD); a dict code is {"tipped": i}: probe i's measure read tipped
@@ -89,15 +90,16 @@ def _below(state, nxt, cells):
     r = state.rules
     top = ticks(state)[cells.code["tipped"]]
     c, g = top - r.d - r.margin, r.g * (r.reference is None)
-    return {True: (dataclasses.replace(state, key=nxt, c=c, lo=top - r.d, hi=top, said="escalation"), "go"),
-            False: (dataclasses.replace(state, said="escalation"), "BOX_EDGE")}[0 <= c - g and c + g <= r.T]
+    if 0 <= c - g and c + g <= r.T:
+        return dataclasses.replace(state, key=nxt, c=c, lo=top - r.d, hi=top, said="escalation"), "go"
+    return dataclasses.replace(state, said="escalation"), "BOX_EDGE"
 
 
 # A level scan (a reference declared, no prime): each probe's level class (steering.level). The probes it could not evaluate are
 # dropped (DROPS["LEVEL"]); over the rest, exactly one candidate, an in-band run of probes or one crossing of adjacent probes in the
 # declared direction, is the span HOLD starts at. Several is `none` under find.several = "end" and, under "span", the span from the
-# smallest lower tick to the largest upper tick of all the candidates (where HOLD starts, not a claim about the onset); none is `none` when every probe was evaluated, and `refused` when
-# one was not (the scan did not resolve every edge, so it cannot say NO_ONSET).
+# smallest lower tick to the largest upper tick of all the candidates (where HOLD starts, not a claim about the onset); none is `none`
+# when every probe was evaluated, and `refused` when one was not (the scan did not resolve every edge, so it cannot say NO_ONSET).
 LEVEL_CROSSINGS = {-1: ("above", "below"), 1: ("below", "above")}      # direction: the reading's sign of change with tick
 
 
@@ -109,7 +111,7 @@ def _level_found(state, cells):
     t, k = [x for x, _ in kept], [a for _, a in kept]
     runs = list(zip([x for x, a, b in zip(t, (None, *k), k) if a != "inside" == b], [x for x, a, b in zip(t, k, (*k[1:], None)) if a == "inside" != b]))
     cands = runs + [(x, y) for x, y, a, b in zip(t, t[1:], k, k[1:]) if (a, b) == LEVEL_CROSSINGS[state.rules.reference[3]]]
-    nothing = {True: "refused", False: "none"}[tables.NOT_EVALUATED in cells.code]
+    nothing = "refused" if tables.NOT_EVALUATED in cells.code else "none"
     return {0: lambda: (nothing, None), 1: lambda: ("bracket", cands[0]), 2: lambda: SEVERAL[state.rules.several](cands)}[min(len(cands), 2)]()
 
 
@@ -117,7 +119,7 @@ LEVEL_SCAN = {**SCAN, tuple: _level_found}
 
 
 def _scan(state, cells):
-    event, span = {False: SCAN, True: LEVEL_SCAN}[state.rules.reference is not None][type(cells.code)](state, cells)
+    event, span = (LEVEL_SCAN if state.rules.reference is not None else SCAN)[type(cells.code)](state, cells)
     effect, nxt = state.rules.table[(state.key, event)]
     held = {"enter-hold": lambda: (dataclasses.replace(state, key=nxt, c=sum(span) // 2, lo=span[0], hi=span[1], said=event), "go"),
             "scan-offset": lambda: (dataclasses.replace(state, key=nxt, said=event), "go"), "end": lambda: (dataclasses.replace(state, said=event), nxt),
@@ -128,16 +130,17 @@ def _scan(state, cells):
 def _moved(state, nxt, effect, said):
     r = state.rules
     c2 = state.c + MOVE[effect] * r.move
-    lo, hi, g = {False: (c2 - r.g, c2 + r.g, r.g), True: (None, None, 0)}[r.reference is not None]
-    inside = 0 <= c2 - g and c2 + g <= r.T
-    return {True: (dataclasses.replace(state, key=nxt, c=c2, lo=lo, hi=hi, said=said), "go"),
-            False: (dataclasses.replace(state, said=said), "BOX_EDGE")}[inside]
+    lo, hi, g = (None, None, 0) if r.reference is not None else (c2 - r.g, c2 + r.g, r.g)
+    if 0 <= c2 - g and c2 + g <= r.T:
+        return dataclasses.replace(state, key=nxt, c=c2, lo=lo, hi=hi, said=said), "go"
+    return dataclasses.replace(state, said=said), "BOX_EDGE"
 
 
 def _followed(state, nxt, effect, said):
     j2 = state.j + 1
-    return {True: (dataclasses.replace(state, key=nxt, j=j2, said=said), "go"),
-            False: (dataclasses.replace(state, said=said), "LINE_END")}[j2 <= state.rules.J]
+    if j2 <= state.rules.J:
+        return dataclasses.replace(state, key=nxt, j=j2, said=said), "go"
+    return dataclasses.replace(state, said=said), "LINE_END"
 
 
 def _rescan(state, nxt, effect, said):
@@ -146,10 +149,12 @@ def _rescan(state, nxt, effect, said):
     lies above. Never a scan up through the onset, and never back at the prime, which is the first entry only. A re-entry off the
     line is BOX_EDGE."""
     r = state.rules
+    if r.reference is None:
+        return dataclasses.replace(state, key=nxt, c=state.c, said=said), "go"
     c = state.c - r.margin
-    again = {True: (dataclasses.replace(state, key=tables.hold(0, 0), c=c, lo=c, hi=state.c, said=said), "go"),
-             False: (dataclasses.replace(state, said=said), "BOX_EDGE")}[0 <= c <= r.T]
-    return {True: (dataclasses.replace(state, key=nxt, c=state.c, said=said), "go"), False: again}[r.reference is None]
+    if 0 <= c <= r.T:
+        return dataclasses.replace(state, key=tables.hold(0, 0), c=c, lo=c, hi=state.c, said=said), "go"
+    return dataclasses.replace(state, said=said), "BOX_EDGE"
 
 
 EFFECT = {"keep": _moved, "move+": _moved, "move-": _moved, "follow": _followed, "rescan": _rescan,
@@ -251,7 +256,7 @@ def _probe(run, tick):
         run.log.R(run.spent, tick, rep, None, h)
         measure, h = _read(run, s.w, drive)
         tip = readers.tipped(measure.y, s.m.tip, s.m.row, dict(s.m.words))
-        vs.append({True: TIPPED, False: readers.reading(s.m.reader, measure.y, s.n_kicks, s.m.words)}[tip])
+        vs.append(TIPPED if tip else readers.reading(s.m.reader, measure.y, s.n_kicks, s.m.words))
         run.log.R(run.spent, tick, rep, vs[-1], h)
         if tip:
             return TIPPED
@@ -272,9 +277,11 @@ LEVEL_CELLS = {"FIND": _level_path, "OFFSET": _level_path, "HOLD": lambda m, pro
 def cells_of(phase, m, probes, reference=None):
     """The cells of a decision's probes; a decision whose last probe TIPPED has the code {"tipped": its index} and no kernel values.
     Under a level reference each probe is classed against the target (steering.level) instead of the path or triple."""
-    return {True: lambda: steering.Cells({"tipped": len(probes) - 1}, (), (), steering.R),
-            False: {False: lambda: CELLS[phase](m, probes), True: lambda: LEVEL_CELLS[phase](m, probes, reference)}[reference is not None]
-            }[probes[-1] is TIPPED]()
+    if probes[-1] is TIPPED:
+        return steering.Cells({"tipped": len(probes) - 1}, (), (), steering.R)
+    if reference is not None:
+        return LEVEL_CELLS[phase](m, probes, reference)
+    return CELLS[phase](m, probes)
 
 
 def _until_tipped(run, ts):

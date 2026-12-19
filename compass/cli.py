@@ -60,8 +60,12 @@ def run(args):
     head = {"run": rid, "code": _version.__version__, "tree": tree_sha(), "transport": sha(args.transport.encode()),
             "settings_sha": sha(text), "settings": s.block}
     where = pathlib.Path(args.out) / f"{rid}.jsonl"
-    ended = lambda t, st, rd, sp, lo, hi, sh, emit=em.O: (emit(t, st, rd, sp, lo, hi, sh),
-        print(f"compass: {t} steps={st} reads={rd} samples={sp} bracket={ {None: 'none'}.get(lo, f'{lo}..{hi}') } log={where}", file=sys.stderr))
+
+    def ended(t, st, rd, sp, lo, hi, sh, emit=em.O):
+        emit(t, st, rd, sp, lo, hi, sh)
+        bracket = "none" if lo is None else f"{lo}..{hi}"
+        print(f"compass: {t} steps={st} reads={rd} samples={sp} bracket={bracket} log={where}", file=sys.stderr)
+
     em = dataclasses.replace(em, H=lambda h, emit=em.H: emit({**head, **h}), O=ended)
     return EXIT[navigator.run(s, Channel.spawn(shlex.split(args.transport)), em)]
 
@@ -69,17 +73,21 @@ def run(args):
 def text_of(path):
     """The log's text, or None when the path names nothing to read (missing, or a directory)."""
     p = pathlib.Path(path)
-    return {True: lambda: p.read_text(encoding="utf-8", errors="replace")}.get(p.exists() and not p.is_dir(), lambda: None)()
+    return p.read_text(encoding="utf-8", errors="replace") if p.exists() and not p.is_dir() else None
 
 
 def told(args):
     text = text_of(args.log)
-    return {None: lambda: (print(f"no log at {args.log}", file=sys.stderr), 2)[1]}.get(text, lambda: (print(interpret(text)), 0)[1])()
+    if text is None:
+        print(f"no log at {args.log}", file=sys.stderr)
+        return 2
+    print(interpret(text))
+    return 0
 
 
 def replayed(args):
     text = text_of(args.log)
-    verdict = {None: lambda: NotReplayable("no-file")}.get(text, lambda: replay(text))()
+    verdict = NotReplayable("no-file") if text is None else replay(text)
     print(verdict)
     return VERDICT[type(verdict)]
 

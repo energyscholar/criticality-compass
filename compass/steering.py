@@ -105,7 +105,7 @@ def _escalate(flat, reader):
     escalate.row must name a row reading whose needs are among the reader's word short names."""
     short = {k.split(".", 1)[1] for k in reader.words}
     row = {k: lambda v: v in readers.ROWS and readers.ROWS[v].needs <= short for k in {"escalate.row"} & flat.keys()}
-    return {True: {**ESCALATE, **row}, False: {}}[bool(ESCALATE.keys() & flat.keys())]
+    return {**ESCALATE, **row} if ESCALATE.keys() & flat.keys() else {}
 
 
 def _flat(d, pre=""):

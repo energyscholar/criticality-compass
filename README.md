@@ -332,7 +332,7 @@ A sample rendering will be added after the first scored sessions.
 
 ## Null check
 
-A null-check line (`null_check = true`) has equal corners, so every probe sits at the same point; it is declared and never scored. On such a line the first scan should see pure noise, and most of its edges should be `UNRES`. `python3 tools/nullshare.py LOG...` recomputes the classes of the first scan of each log from its R records and counts the `UNRES` share. It compares the share with p0, the pure-noise `UNRES` share for the logs' n_rep and z, found by a seeded Monte Carlo through the same probe and steering code (p0 ≈ 0.88 for n_rep = 3, z = 2). A log with no header record has no first scan: it counts zero edges, and one line `<file>: no header, not counted` names it. With no edges at all it prints `no edges: no verdict` and exits 0. Otherwise it prints the counts, p0, the threshold and the verdict: the settings version is rejected when the share is below p0 - 2 sqrt(p0 (1 - p0) / edges).
+A null-check line (`null_check = true`) has equal corners, so every probe sits at the same point; it is declared and never scored. On such a line the first scan should see pure noise, and most of its edges should be `UNRES`. `python3 tools/nullshare.py LOG...` recomputes the classes of the first scan of each log from its R records and counts the `UNRES` share. It compares the share with p0, the pure-noise `UNRES` share for the logs' n_rep and z, found by a seeded Monte Carlo through the same probe and steering code (p0 ≈ 0.88 for n_rep = 3, z = 2). The first scan is the measure reads after the log's first P record, when that record is FIND, and before the next S or P record; a log whose first P record is not FIND has no first scan either, and counts zero edges (`FIND` is the phase of a peak scan; a level scan is not a null check). A log with no header record has no first scan: it counts zero edges, and one line `<file>: no header, not counted` names it. With no edges at all it prints `no edges: no verdict` and exits 0. Otherwise it prints the counts, p0, the threshold and the verdict: the settings version is rejected when the share is below p0 - 2 sqrt(p0 (1 - p0) / edges).
 
 ## Nearness readout
 
@@ -352,38 +352,38 @@ The declaration is a TOML file beside the settings (`settings/nearness/`), not a
 - `python3 tests/run.py` runs every `tests/test_*.py` script and prints `ok NAME` or `FAIL NAME`; it exits 1 on any failure.
 - `python3 tests/mutants.py` applies each row of `tests/mutants.toml` to a temporary copy of the tree (`compass/`, `tests/`, `tools/`, `docs/`, `settings/` and `pyproject.toml`) and expects the named tests to turn RED. A mutant row names a file, an `old` text, its `new` replacement and the test scripts that must catch it. A row whose `old` text is absent is BROKEN; one whose tests stay green SURVIVED. It exits 0 only when every row is RED.
 - `python3 tests/mutants.py --self` checks the runner itself on a one-file tree.
-- `python3 tools/loc.py` prints the code-line count of each module, the totals and the number of mutant rows.
+- `python3 tools/loc.py` prints, for each module of `compass/` and for the two tools that are capped, its branch sites, its disguised branches and its code lines, then the totals, the tests' code lines and the number of mutant rows.
 
 ## Budget
 
-The module map and its size budget. Code lines are counted by `tools/loc.py` (lines with a token that is not a comment, a docstring or layout); the caps are `CAPS` and `TOTAL` in `tests/test_packaging.py`, and test X-loc fails any module over its cap, or not in this table.
+The module map and its branch budget. A branch site is counted from the syntax tree by `tools/loc.py`: 1 for each `if`, conditional expression, `while`, `except` clause and `match` case, 1 for each `if` of a comprehension, and (operands - 1) for each `and` / `or` chain. A branch written as data does not escape the count: a dict keyed only by `True`, `False` or `None`, or a tuple or list literal indexed by a condition, is a disguised branch, and every module must have none. The caps are `CAPS` in `tests/test_packaging.py`, and test X-branch fails any module whose count is not exactly its cap (so a branch added or removed shows as a diff to the table), has a disguised branch, or is not in this table.
 
-| module | purpose | code lines | cap |
+| module | purpose | branch sites | cap |
 |---|---|---|---|
 | `compass/__init__.py` | package marker | 0 | 0 |
-| `compass/_version.py` | the commit, filled in by `git archive` | 1 | 1 |
-| `compass/cli.py` | the command line: run, interpret, replay | 62 | 120 |
-| `compass/interpret.py` | the plain-language rendering of a log | 69 | 200 |
-| `compass/kernel.py` | the kernel subset: door types, A and B | 88 | 90 |
-| `compass/log.py` | the one writer of the run log | 44 | 120 |
-| `compass/navigator.py` | the pure decision step and the one I/O loop | 193 | 350 |
-| `compass/readers.py` | the six readers, the escalation reading, the probe and the reply hash | 123 | 200 |
-| `compass/replay.py` | recompute a log's decisions, and the one record door | 62 | 100 |
-| `compass/settings.py` | the settings parse, run-id check and viability check | 114 | 150 |
-| `compass/steering.py` | the one door to the kernel, `M`, the cells and the level class | 109 | 120 |
-| `compass/tables.py` | the alphabet and every total table | 65 | 150 |
+| `compass/_version.py` | the commit, filled in by `git archive` | 0 | 0 |
+| `compass/cli.py` | the command line: run, interpret, replay | 11 | 11 |
+| `compass/interpret.py` | the plain-language rendering of a log | 13 | 13 |
+| `compass/kernel.py` | the kernel subset: door types, A and B | 13 | 13 |
+| `compass/log.py` | the one writer of the run log | 3 | 3 |
+| `compass/navigator.py` | the pure decision step and the one I/O loop | 32 | 32 |
+| `compass/readers.py` | the six readers, the escalation reading, the probe and the reply hash | 15 | 15 |
+| `compass/replay.py` | recompute a log's decisions, and the one record door | 30 | 30 |
+| `compass/settings.py` | the settings parse, run-id check and viability check | 40 | 40 |
+| `compass/steering.py` | the one door to the kernel, `M`, the cells, and the level class (which is not a kernel call) | 26 | 26 |
+| `compass/tables.py` | the alphabet and every total table | 14 | 14 |
 | `compass/wire/__init__.py` | package marker | 0 | 0 |
-| `compass/wire/channel.py` | the instrument's client of the wire | 112 | 120 |
-| `compass/wire/schema.py` | the wire's request table and reply forms | 36 | 60 |
-| **compass total** | | **1078** | **2000** |
+| `compass/wire/channel.py` | the instrument's client of the wire | 27 | 27 |
+| `compass/wire/schema.py` | the wire's request table and reply forms | 14 | 14 |
+| **compass total** | | **238** | **238** |
 
-| tool | purpose | code lines | cap |
+| tool | purpose | branch sites | cap |
 |---|---|---|---|
-| `tools/loc.py` | the code-line counter | 19 | none |
-| `tools/nullshare.py` | the null check | 32 | 35 |
-| `tools/nearness.py` | the nearness readout | 79 | 140 |
+| `tools/loc.py` | the branch and code-line counter | not capped | none |
+| `tools/nullshare.py` | the null check | 15 | 15 |
+| `tools/nearness.py` | the nearness readout | 11 | 11 |
 
-The tests total 1348 code lines, and `tests/mutants.toml` holds 120 mutant rows.
+The tests total 1354 code lines, and `tests/mutants.toml` holds 124 mutant rows.
 
 ## Status
 

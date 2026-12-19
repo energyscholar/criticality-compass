@@ -1,9 +1,9 @@
 # Mutant rows: each replaces `old` by `new` in `file` of a temporary copy; every script named in `tests` must then go RED.
 [[mutant]]
-name = "pad-navigator"          # X-loc: 351 more code lines in the navigator, over its cap of 350 whatever its size
+name = "extra-branch-navigator"          # X-branch: one more `if` in the navigator, off its cap
 file = "compass/navigator.py"
 old = "MOVE = {"
-new = "PAD = \"\"\"\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\"\"\"\nMOVE = {"
+new = "if True:\n    pass\nMOVE = {"
 tests = ["tests/test_packaging.py"]
 
 [[mutant]]
@@ -541,8 +541,8 @@ tests = ["tests/test_readers.py"]
 [[mutant]]
 name = "escalate-undeclarable"          # S6: a declared escalation group is refused
 file = "compass/steering.py"
-old = "return {True: {**ESCALATE, **row}, False: {}}"
-new = "return {True: {}, False: {}}"
+old = "return {**ESCALATE, **row} if ESCALATE.keys() & flat.keys() else {}"
+new = "return {} if ESCALATE.keys() & flat.keys() else {}"
 tests = ["tests/test_steering.py"]
 
 [[mutant]]
@@ -583,8 +583,8 @@ tests = ["tests/test_navigator.py"]
 [[mutant]]
 name = "rescan-stays"          # N20, N21: an escalation in HOLD does not re-find
 file = "compass/navigator.py"
-old = "True: (dataclasses.replace(state, key=nxt, c=state.c, said=said), \"go\")"
-new = "True: (dataclasses.replace(state, key=state.key, c=state.c, said=said), \"go\")"
+old = "return dataclasses.replace(state, key=nxt, c=state.c, said=said), \"go\""
+new = "return dataclasses.replace(state, key=state.key, c=state.c, said=said), \"go\""
 tests = ["tests/test_navigator.py"]
 
 [[mutant]]
@@ -667,21 +667,21 @@ tests = ["tests/test_level_hold.py"]
 [[mutant]]
 name = "level-rescan-from-zero"          # LH4, LH13: a level HOLD escalation, primed or not, rescans from tick 0
 file = "compass/navigator.py"
-old = "False: again}[r.reference is None]"
-new = "False: again}[True]"
+old = "    if r.reference is None:\n        return dataclasses.replace(state, key=nxt"
+new = "    if True:\n        return dataclasses.replace(state, key=nxt"
 tests = ["tests/test_level_hold.py"]
 
 [[mutant]]
 name = "level-rescan-needs-prime"          # LH13, LH14: a level HOLD escalation with no prime rescans from tick 0 (the old selector)
 file = "compass/navigator.py"
-old = "False: again}[r.reference is None]"
-new = "False: again}[(r.reference or (None,))[0] is None]"
+old = "    if r.reference is None:\n        return dataclasses.replace(state, key=nxt"
+new = "    if (r.reference or (None,))[0] is None:\n        return dataclasses.replace(state, key=nxt"
 tests = ["tests/test_level_hold.py"]
 
 [[mutant]]
 name = "level-blind-scan-says-none"          # LH15: a level scan with no candidate and a blind probe says NO_ONSET
 file = "compass/navigator.py"
-old = "nothing = {True: \"refused\", False: \"none\"}[tables.NOT_EVALUATED in cells.code]"
+old = "nothing = \"refused\" if tables.NOT_EVALUATED in cells.code else \"none\""
 new = "nothing = \"none\""
 tests = ["tests/test_level_hold.py"]
 
@@ -702,8 +702,8 @@ tests = ["tests/test_level_hold.py"]
 [[mutant]]
 name = "level-triple"          # LH3, LH5: a level HOLD reads the peak triple
 file = "compass/navigator.py"
-old = "True: [state.c]}[r.reference is not None]"
-new = "True: [state.c - r.g, state.c, state.c + r.g]}[r.reference is not None]"
+old = "[state.c] if r.reference is not None else [state.c - r.g, state.c, state.c + r.g]"
+new = "[state.c - r.g, state.c, state.c + r.g] if r.reference is not None else [state.c - r.g, state.c, state.c + r.g]"
 tests = ["tests/test_level_hold.py"]
 
 [[mutant]]
@@ -845,3 +845,24 @@ file = "compass/steering.py"
 old = "lo, hi = gap - m.z * probe.e, gap + m.z * probe.e"
 new = "lo, hi = gap, gap"
 tests = ["tests/test_steering.py"]
+
+[[mutant]]
+name = "booldict-returns"          # X-branch: a branch written as a dict keyed by True and False
+file = "compass/navigator.py"
+old = "MOVE = {"
+new = "PAD = {True: 1, False: 0}[1 > 0]\nMOVE = {"
+tests = ["tests/test_packaging.py"]
+
+[[mutant]]
+name = "tupleindex-returns"          # X-branch: a branch written as a tuple indexed by a condition
+file = "compass/navigator.py"
+old = "MOVE = {"
+new = "PAD = (0, 1)[1 > 0]\nMOVE = {"
+tests = ["tests/test_packaging.py"]
+
+[[mutant]]
+name = "nullshare-scans-any-phase"          # NS1: the first scan is taken from a log whose first P record is not FIND
+file = "tools/nullshare.py"
+old = 'if first is None or recs[first][1] != "FIND":'
+new = "if first is None:"
+tests = ["tests/test_packaging.py"]

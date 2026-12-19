@@ -102,7 +102,7 @@ def _typed(d):
 
 def _related(flat, d):
     a, b, p = [float(x) for x in flat["line.a"]], [float(x) for x in flat["line.b"]], flat["line.primary"]
-    rows = {True: d.get("M"), False: {}}[type(d.get("M")) is dict].get("across_sensors")
+    rows = (d["M"] if type(d.get("M")) is dict else {}).get("across_sensors")
     rules = ((flat["line.T"] % 64 == 0, "T must be a multiple of 64"),
              (LEVEL & flat.keys() in (set(), LEVEL) and ("hold.prime" not in flat or LEVEL <= flat.keys()),
               "hold.target, hold.tolerance and hold.direction are declared together, and hold.prime only with them"),
@@ -113,14 +113,14 @@ def _related(flat, d):
              (len(a) == len(b) and p < len(a), "the corners must have the same length and include the primary dial"),
              (flat.get("follow.dial", 0) < len(a), "the follow dial must be a dial of the line"),
              ("follow.steps" not in flat or "follow.dial" in flat, "follow.steps needs follow.dial"),
-             ({True: a == b, False: a[p:p + 1] < b[p:p + 1]}[flat["line.null_check"]],
+             ((a == b) if flat["line.null_check"] else (a[p:p + 1] < b[p:p + 1]),
               "a null-check line has equal corners; any other line strictly increases the primary coordinate from a to b"))
     bad = [s for ok, s in rules if not ok]
     return _refused("; ".join(bad)) if bad else {**flat, "line.a": tuple(a), "line.b": tuple(b)}
 
 
 def _boxed(flat):
-    axis = {True: "AXIS", False: "NONE"}["follow.dial" in flat]
+    axis = "AXIS" if "follow.dial" in flat else "NONE"
     f = tuple(2.0 * (i == flat.get("follow.dial")) for i in range(len(flat["line.a"])))
     J = {"AXIS": flat.get("follow.steps", FOLLOW_STEPS), "NONE": 1}[axis]
     try:
@@ -131,11 +131,12 @@ def _boxed(flat):
 
 
 def _settings(flat, d):
-    reference = {True: tuple(flat.get(k) for k in ("hold.prime", "hold.target", "hold.tolerance", "hold.direction")), False: None}[LEVEL <= flat.keys()]
+    reference = tuple(flat.get(k) for k in ("hold.prime", "hold.target", "hold.tolerance", "hold.direction")) if LEVEL <= flat.keys() else None
     return _then(steering.parse_m(d.get("M")), lambda m: Settings(
         flat["line.T"], flat["line.a"], flat["line.b"], flat["line.primary"], flat["line.null_check"], flat["axis"], flat["J"], flat["f"],
         flat["hold.move"], flat["hold.L"], flat["hold.S"], flat["hold.flat_advances_streak"], flat["read.w"], flat["read.w_settle"],
-        flat["read.n_kicks"], float(flat["read.amp"]), flat["budget.min_hold"], flat["budget.min_follow"], flat["log.mode"], flat["hold.g_div"], m, d, flat["hold.margin"], reference, flat["find.several"]))
+        flat["read.n_kicks"], float(flat["read.amp"]), flat["budget.min_hold"], flat["budget.min_follow"], flat["log.mode"], flat["hold.g_div"], m, d,
+        flat["hold.margin"], reference, flat["find.several"]))
 
 
 def build(d):
@@ -161,7 +162,8 @@ def ready(s, hello):
     """The reader, when these settings can run on this plant: the dial count matches, the budget is viable and the reader is served."""
     n_min = {"NONE": s.min_hold, "AXIS": max(s.min_hold, (s.min_follow + 1) * s.S)}[s.axis]
     prime = (s.reference or (None,))[0]      # a level HOLD reads one probe per step, and a prime skips the scan
-    cost = {False: 34 + 3 * n_min, True: 17 * (prime is None) + n_min}[s.reference is not None] * s.m.n_rep * (s.w + s.w_settle)
+    steps = 17 * (prime is None) + n_min if s.reference is not None else 34 + 3 * n_min
+    cost = steps * s.m.n_rep * (s.w + s.w_settle)
     words = dict(s.m.words)
     rules = ((hello.dials == len(s.a), f"the line has {len(s.a)} dials and the plant {hello.dials}"),
              (readers.READERS[s.m.reader].fits(words, s.w // (s.n_kicks + 1) * hello.sensors), f"the reader's words {words} do not fit one kick segment"),
